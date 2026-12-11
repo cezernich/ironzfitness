@@ -45,3 +45,4 @@ jobs:
           bash tests/sql/ai-quota-security.sh
           bash tests/sql/maintenance-rpc-security.sh
           IRONZ_PROFILE_UPGRADE=1 bash tests/sql/profiles-security.sh
+          python3 tests/sql/training-workspace.py
