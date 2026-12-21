@@ -2687,7 +2687,10 @@
     set("bp-v2-tri-start", _state.triInputs && t.startDate >= now ? t.startDate : now);
     const start = document.getElementById("bp-v2-tri-start"); if (start) { start.min = now; start.max = _state.currentRace.date; }
     const longs = [_state.longDays.longRun, _state.longDays.longRide];
-    const days = (t.days || ["Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]).map(d => d.toLowerCase());
+    const seven = window.TriathlonPlan.defaultDays(_state.currentRace) === 7;
+    const days = (t.days || (seven ? ["Mon"] : []).concat(["Tue", "Wed", "Thu", "Fri", "Sat", "Sun"])).map(d => d.toLowerCase());
+    const hint = document.getElementById("bp-v2-tri-days-hint");
+    if (hint) hint.textContent = seven ? "With all 7 days, one is a short, easy swim or ride, or off. Easier weeks still have a full rest day." : "Your plan always keeps one full rest day, even if you pick all 7.";
     document.querySelectorAll("#bp-v2-tri [data-triday]").forEach(el => {
       const d = el.getAttribute("data-triday"), locked = longs.includes(d);
       el.classList.toggle("is-selected", locked || days.includes(d));

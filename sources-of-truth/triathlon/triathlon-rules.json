@@ -1,5 +1,5 @@
 {
-  "id": "ironz-triathlon", "version": "1.1.0", "status": "approved 2026-12-21; connected for admin accounts only",
+  "id": "ironz-triathlon", "version": "1.2.0", "status": "approved 2026-12-21; connected for admin accounts only",
   "phases": ["maintenance", "build", "peak", "taper"],
   "planWeeks": {
     "_note": "TRI-LEN-001. Build + peak + taper. Always 12 to 24. Less experience = longer ramp.",
@@ -81,6 +81,11 @@
     "hoursShareOfPeak": 0.5, "minHours": 3,
     "longRide": { "sprint": [45,60,75], "olympic": [60,75,90], "halfIronman": [75,100,120], "ironman": [90,120,150] },
     "longRun":  { "sprint": [20,30,45], "olympic": [30,45,60], "halfIronman": [40,60,75],   "ironman": [45,70,90] }
+  },
+  "trainingDays": {
+    "_note": "TRI-DAYS-001. Default days a week. With 7, one day holds at most one short easy swim or ride, and recovery, taper and race weeks keep a full rest day. Athletes whose default is 6 always keep a full rest day.",
+    "default": { "beginner": { "finish": 6, "get_faster": 6, "pr": 6 }, "intermediate": { "finish": 6, "get_faster": 7, "pr": 7 }, "advanced": { "finish": 7, "get_faster": 7, "pr": 7 } },
+    "easyDayMaxMin": 60
   },
   "sportStart": {
     "_note": "TRI-START-002. Each sport starts at the share the athlete does now and moves to the race share by the middle of build. Minimums keep every session worth doing.",
