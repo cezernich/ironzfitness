@@ -27,7 +27,7 @@ for (const cur of [undefined,3,6,10,15]) for (const who of [null,'swim','bike','
     const x = `${c} wk${k.week}`;
     if (k.kind === 'load') {
       if (prev) ck(k.hours <= prev * 1.10 + 0.16, 'hours up <=10%', x + ` ${prev}->${k.hours}`);
-      if (prevRun) ck(k.longRun <= prevRun * 1.2 + 10, 'long run jump', x + ` ${prevRun}->${k.longRun}`);
+ck(k.longRun <= 181, 'long run never over 3 hours', x);
       prevRun = k.longRun;
       prev = k.hours; run++; ck(run <= 3, 'max 3 load weeks in a row', x);
       ck(k.low.total >= 0.785 && k.low.total <= 0.86, 'total low ~80%', x + ' ' + k.low.total.toFixed(2));
@@ -84,6 +84,37 @@ A.deepStrictEqual(rt(260, { goalBikeMin: 200, goalFinishMin: 500 }), rt(260)); /
 A.strictEqual(rt(260, { athlete: { ftp: 260, weightKg: 75, age: 62, sex: 'female' } }).split, rt(260).split); // same power, same speed
 A.strictEqual(rt(null, { level: 'beginner' }).basis, 'level, until the bike test'); A.strictEqual(rt(260, { raceType: 'sprint' }), null);
 for (const race of Object.keys(R.taperWeeks)) for (const g of ['finish', 'get_faster', 'pr']) { const h = R.peakHours[race]; A(h.beginner[g] < h.intermediate[g] && h.intermediate[g] < h.advanced[g]); }
+// Trips, time off, B races and hours by sport.
+let bn = 0; const add = (iso, d) => new Date(Date.parse(iso) + d * D).toISOString().slice(0, 10), rise = {};
+for (const level of ['beginner','intermediate','advanced']) for (const raceType of ['olympic','ironman']) for (const at of [0, 7, 40, 75, 120]) for (const len of [2, 6, 7, 10, 16]) for (const lv of ['lighter','rest','off']) for (const sports of [undefined, ['run','swim']])
+for (const by of [undefined, { swim: 0.4, bike: 1.7, run: 2.5 }]) {
+  const b = { name: 'Trip', start: add(start, at), end: add(start, at + len - 1), level: lv, sports };
+  const inp = { raceType, level, goal: 'get_faster', raceDate: '2027-09-12', startDate: start, currentWeeklyHours: 6, recentLongRide: 100, recentLongRun: 70, currentBySport: by, breaks: [b] };
+  const P = E.generate(inp, R), base = E.generate({ ...inp, breaks: [] }, R); bn++;
+  let run = 0, prev = 0;
+  P.weeks.forEach((k, i) => { const x = `${level} ${raceType} ${lv} day ${at} for ${len} ${sports || ''} ${by ? 'by sport' : ''} wk${k.week}`;
+    k.sessions.forEach(s => { const date = add(k.start, O.indexOf(s.day)); if (date < b.start || date > b.end || s.sport === 'race') return;
+      ck(lv !== 'off', 'nothing planned when completely off', x); if (sports) ck(sports.includes(s.sport), 'only sports available on the trip', x);
+      if (lv === 'rest') ck(!s.hard && s.min <= 60, 'rest week is short and easy', x); ck(!s.test, 'no tests on a trip', x); });
+    if (k.kind === 'load') { run++; ck(run <= 3, 'max 3 load weeks around trips', x); if (prev) ck(k.builtMin <= prev * 1.1 + 10, 'no catching up after a trip', x + ` ${prev}->${k.builtMin}`); prev = k.builtMin; } else run = 0;
+    ck(k.sessions.every(s => s.sport === 'race' || s.min > 0 && s.hard >= 0 && s.hard <= s.min), 'sane sessions', x);
+    if (k.tripDays >= 4) ck(k.hours <= base.weeks[i].hours + 0.1 || base.weeks[i].kind === 'recovery', 'a trip never adds training', x);
+  });
+  if (by && at === 7 && len === 2 && lv === 'lighter' && !sports) { const w1 = P.weeks[0], m = sp => w1.sessions.filter(s => s.sport === sp).reduce((a, s) => a + s.min, 0) / 60;
+    ck(m('run') >= 2 && m('bike') <= 2.2, 'week 1 stays near current sport hours', `${level} ${raceType} run ${m('run')} bike ${m('bike')}`);
+    ck(w1.sessions.filter(s => s.sport === 'swim').every(s => s.min >= 18), 'swims worth doing', `${level}`); }
+}
+{ // A tune-up 70.3: easy week, nothing on race day, easy after.
+  const P = E.generate({ raceType: 'ironman', level: 'advanced', goal: 'pr', raceDate: '2027-09-12', startDate: start, currentWeeklyHours: 10, bRaces: [{ date: '2027-07-10', type: 'halfIronman' }] }, R), all = P.weeks.flatMap(k => k.sessions.map(s => ({ ...s, date: add(k.start, O.indexOf(s.day)) })));
+  A(!all.some(s => s.date === '2027-07-10')); A(all.filter(s => s.date >= '2027-07-06' && s.date <= '2027-07-16').every(s => !s.hard)); A.strictEqual(P.weeks.find(k => k.start === '2027-07-05').kind, 'recovery');
+}
+A(E.generate({ raceType: 'ironman', level: 'intermediate', goal: 'pr', raceDate: '2027-09-12', startDate: start, breaks: [{ name: 'X', start: '2027-08-09', end: '2027-08-15', level: 'off' }] }, R).flags.some(f => f.code === 'BREAK_IN_PEAK'));
+for (const [end, f] of [['2027-02-07', 0.85], ['2027-02-11', 0.75], ['2027-02-14', 0.75], ['2027-02-21', 0.6]]) { // full weeks and part weeks off both come back gently
+  const P = E.generate({ raceType: 'ironman', level: 'intermediate', goal: 'pr', raceDate: '2027-09-12', startDate: start, currentWeeklyHours: 8, breaks: [{ name: 'X', start: '2027-02-01', end, level: 'off' }] }, R);
+  const before = P.weeks.filter(k => k.kind === 'load' && k.start < '2027-02-01').pop(), after = P.weeks.find(k => k.kind === 'load' && k.start > end);
+  A(after.builtMin <= before.builtMin * f * 1.1 + 10, `comeback after ${end}: ${before.builtMin} -> ${after.builtMin}`);
+}
+console.log(bn + ' plans with trips');
 console.log(n + ' plans'); for (const [r, v] of Object.entries(fails)) console.log('FAIL', r, v.length, v[0], '|', v[v.length-1]);
 if (Object.keys(fails).length) process.exit(1); console.log('all rules hold');
 

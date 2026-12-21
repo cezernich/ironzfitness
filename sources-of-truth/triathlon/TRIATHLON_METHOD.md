@@ -1,9 +1,10 @@
-# IronZ triathlon method, v1.0.0
+# IronZ triathlon method, v1.1.0
 
-**Status: approved by the owner on 2026-12-21. Connected for admin accounts only.** Everyone else still gets triathlon plans from `js/planner.js` and the master spec. It must not open to other users until time off, injury and illness changes are built.
+**Status: approved by the owner on 2026-12-21. Connected for admin accounts only.** Everyone else still gets triathlon plans from `js/planner.js` and the master spec. It must not open to other users until injury and illness changes are built.
 
 - **Numbers** live only in `triathlon-rules.json` in this folder. This document explains them. If the two disagree, the JSON wins and this document has a bug.
 - **Logic** is `js/triathlon-engine.js`: pure functions, no storage, network, clock or AI. It is the planned triathlon arc and weekly-volume stage of the Rule Engine (`js/plan-generator.js`), not a separate product path.
+- **Trips editor** is `js/triathlon-time-off.js`, used in Build Plan and from the race card.
 - **Connection** is `js/triathlon-plan.js`: reads the athlete, builds workouts and calendar sessions, and decides who can use it. A race built this way is stamped `planEngine: "steady"`.
 - **Browser copy:** after changing the JSON, run `node scripts/build-triathlon-rules.js`. A test fails if you forget.
 - **Checks** are in `tests/triathlon-engine.test.js` and `tests/triathlon-plan.test.js`.
@@ -68,7 +69,9 @@ Always at least 3 rides a week, except race week. Race caps: Sprint 3/3/3, Olymp
 | Sprint | 75 / 90 / 120 | 45 / 60 / 75 |
 | Olympic | 120 / 150 / 180 | 75 / 90 / 100 |
 | 70.3 | See next table | 105 / 115 / 120 |
-| Ironman | See next table | 150 / 150 / 150 |
+| Ironman | See next table | 180 / 180 / 180 |
+
+**Three hours is the longest run for anyone.** It is a ceiling, not a target. Most athletes land below it, because the long run is also held to 60% of peak run time on 3 runs (65% on 2, 55% on 4) and to the 10% growth rule.
 
 **Longest ride for 70.3 and Ironman, based on tested bike power**
 
@@ -123,7 +126,7 @@ Extra time comes evenly from the other two sports. The bike keeps at least 42% o
 
 | Input | If answered | If skipped |
 |---|---|---|
-| Recent weekly hours | Start at or near it | Half of peak hours, at least 3 |
+| Swim, bike and run hours in a normal recent week | Start at or near the total, split the way the athlete trains now | Half of peak hours, at least 3, split for the race |
 | Longest ride, last 2 months | Week 1 is at most 10% longer (or 10 min) | Table below |
 | Longest run, last 2 months | Week 1 is at most 10% longer (or 5 min) | Table below |
 | Hours available in biggest week | Caps the peak | No cap |
@@ -137,6 +140,10 @@ Extra time comes evenly from the other two sports. The bike keeps at least 42% o
 | 70.3 | 75 / 100 / 120 | 40 / 60 / 75 |
 | Ironman | 90 / 120 / 150 | 45 / 70 / 90 |
 
+**Each sport starts where the athlete is.** The split moves from their current one to the race split by the middle of build. Every session stays at least 20 minutes (swim) or 25 (ride, run), and a large run load is spread over up to 4 runs.
+
+The question asks for a normal week, not a 4-week average, because one week off sick or away makes an average read too low. Strength is not counted.
+
 If week 1 is not completed, the plan should restart from what was actually done (not built yet).
 
 ## Choosing days
@@ -145,7 +152,37 @@ If week 1 is not completed, the plan should restart from what was actually done 
 - Hard rides and hard runs are never on the same or neighbouring days. If the chosen days make that impossible, the hard run becomes easy and the athlete is told.
 - One session per sport per day (brick runs aside) and at most 3 sessions a day. Easy sessions that don't fit are left out and the athlete is told.
 - Strength goes on hard days.
-- Around a B race: 3 easy, shorter days each side, no strength, and no session on race day.
+
+## Trips and time off
+
+The athlete adds a name, dates, how much they can train, and which sports are possible there. Trips can be added when building the plan or later from the race card.
+
+| Choice | What happens on those days |
+|---|---|
+| Train less | About 35% less time, half the hard work |
+| Rest week | Easy only, at most 60 minutes a session, no strength |
+| Completely off | Nothing scheduled |
+
+- Sports that aren't possible there are removed, not swapped for more of another.
+- 4 or more trip days in a week make it the recovery week, and the 3 or 4 week rhythm restarts after it.
+- No fitness tests on a trip or next to a race.
+- **Missed training is never added back.**
+- After days completely off, volume and long sessions restart lower: 85% after 5 days, 75% after 10, 60% after 21.
+- The athlete is warned if a rest week or full time off lands in peak, or if they are fully off for two weeks or more.
+
+## B races
+
+| Race | Easy days before / after | That week becomes a recovery week |
+|---|---|---|
+| Sprint triathlon, 5K, 10K | 2 / 2 | No |
+| 70.3 | 4 / 6 | Yes |
+| Marathon | 4 / 7 | Yes |
+| Ironman | 7 / 14 | Yes |
+| Anything else, including Hyrox | 3 / 3 | Yes |
+
+No strength on those days and no session on race day. Adding, changing or removing a B race rebuilds the plan around it.
+
+The trip and B race numbers are proposed coaching values to check against real athletes.
 
 ## Short notice
 
@@ -200,7 +237,7 @@ Heart rate line: 90% of threshold heart rate when known, otherwise 78% of max he
 
 All can be skipped. The first four are built. Strava prefill and heart rate are not built yet.
 
-1. Weekly training hours over the last 4 weeks
+1. Swim, bike and run hours in a normal recent week
 2. Longest ride in the last 2 months
 3. Longest run in the last 2 months
 4. Hours available in the biggest week
@@ -211,6 +248,6 @@ Race, date, goal, birthday, gender, weight, swim 400/200, FTP, run times, days a
 ## Not built yet
 
 - Richer workouts. Sessions now carry basic sets whose time and hard minutes match the plan.
-- Injury, sleep, HRV and pain overrides; CTL; Hyrox overlay
+- Injury, sleep, HRV and pain overrides; CTL; Hyrox-specific training
 - Weekly 80/20 report and the screens for the midweek check
 - Rescoring and rebuilding future weeks after each test

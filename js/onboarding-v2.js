@@ -1728,6 +1728,8 @@
       const existing = _lsGet("events", []) || [];
       _lsSet("events", existing.concat(legacy));
     }
+    // A triathlon-engine plan is rebuilt around the race instead of patched.
+    if (typeof window._refreshSteadyPlan === "function" && window._refreshSteadyPlan()) return;
     // Reshape any existing workoutSchedule entries for the taper
     // window around this B race, if the A-race plan is present.
     try {
@@ -2678,7 +2680,8 @@
     const last = (_lsGet("events", []) || []).filter(e => e && e.triInputs).pop();
     const t = _state.triInputs || _state.currentRace.triInputs || (last && last.triInputs) || {};
     const set = (id, v) => { const el = document.getElementById(id); if (el) el.value = v == null ? "" : v; };
-    set("bp-v2-tri-hours", t.weeklyHours); set("bp-v2-tri-max", t.maxHours);
+    const by = t.bySport || {};
+    ["swim", "bike", "run"].forEach(s => set("bp-v2-tri-" + s + "-hours", by[s])); set("bp-v2-tri-max", t.maxHours);
     set("bp-v2-tri-ride", t.longRideMin ? t.longRideMin / 60 : null); set("bp-v2-tri-run", t.longRunMin);
     const now = window.TriathlonPlan.today();
     set("bp-v2-tri-start", _state.triInputs && t.startDate >= now ? t.startDate : now);
@@ -2692,6 +2695,7 @@
       el.title = locked ? "This is one of your long days." : "";
     });
     const err = document.getElementById("bp-v2-tri-error"); if (err) err.hidden = true;
+    if (window.TriathlonTimeOff) window.TriathlonTimeOff.open("bp-v2-tri-trips", t.timeOff, _state.currentRace.date);
   }
 
   function _toggleTriDay(btn) { if (btn && btn.getAttribute("aria-disabled") !== "true") btn.classList.toggle("is-selected"); }
@@ -2699,11 +2703,11 @@
   function _saveTriAndContinue() {
     const err = document.getElementById("bp-v2-tri-error");
     const fail = msg => { if (err) { err.textContent = msg; err.hidden = false; err.scrollIntoView({ block: "center" }); } };
-    const num = (id, max, label) => {
+    const num = (id, max, label, zeroOk) => {
       const el = document.getElementById(id), raw = (el && el.value || "").trim();
       if (!raw && !(el && el.validity && el.validity.badInput)) return undefined;
       const v = Number(raw);
-      if (!raw || !Number.isFinite(v) || v <= 0 || v > max) throw new Error(label + " should be between 0 and " + max + ". Leave it blank if you're not sure.");
+      if (!raw || !Number.isFinite(v) || v < 0 || (v === 0 && !zeroOk) || v > max) throw new Error(label + " should be between 0 and " + max + ". Leave it blank if you're not sure.");
       return v;
     };
     try {
@@ -2713,8 +2717,12 @@
       if (days.length < 4) throw new Error("Pick at least 4 training days. Triathlon has three sports to fit in.");
       const startDate = document.getElementById("bp-v2-tri-start")?.value || window.TriathlonPlan.today();
       if (startDate < window.TriathlonPlan.today() || startDate >= _state.currentRace.date) throw new Error("Pick a start date between today and your race.");
+      const by = { swim: num("bp-v2-tri-swim-hours", 20, "Swim hours", true), bike: num("bp-v2-tri-bike-hours", 30, "Bike hours", true), run: num("bp-v2-tri-run-hours", 20, "Run hours", true) };
+      const total = (by.swim || 0) + (by.bike || 0) + (by.run || 0);
       const t = {
-        weeklyHours: num("bp-v2-tri-hours", 40, "Weekly hours"), maxHours: num("bp-v2-tri-max", 40, "Hours in your biggest week"),
+        // One sport filled in means the others are really zero. All blank means "not sure".
+        bySport: total > 0 ? { swim: by.swim || 0, bike: by.bike || 0, run: by.run || 0 } : undefined, weeklyHours: total > 0 ? total : undefined,
+        timeOff: window.TriathlonTimeOff ? window.TriathlonTimeOff.value() : [], maxHours: num("bp-v2-tri-max", 40, "Hours in your biggest week"),
         longRideMin: rideHours ? Math.round(rideHours * 60) : undefined, longRunMin: num("bp-v2-tri-run", 300, "Longest run (minutes)"),
         days, startDate, longRideDay: cap(_state.longDays.longRide), longRunDay: cap(_state.longDays.longRun),
         strengthPerWeek: _state.selectedSports.includes("strength") ? _state.strengthSetup.sessionsPerWeek : 0,

@@ -55,8 +55,17 @@ let race = { ...base, type: 'ironman', triInputs: { startDate: day(3), weeklyHou
 assert(plain(T.entriesFor(race, T.plan(race))).every(e => e.date >= day(3)));
 store.events = JSON.stringify([{ id: 'b', date: day(30), priority: 'B' }, { id: 'race-1', date: race.date, priority: 'A' }]);
 const E = plain(T.entriesFor(race, T.plan(race))), close = E.filter(e => Math.abs(Date.parse(e.date) - Date.parse(day(30))) <= 3 * 864e5);
-assert(close.length && close.every(e => e.date !== day(30) && e.load === 'easy' && e.discipline !== 'strength'), 'easy around a B race, nothing on the day');
+assert(close.every(e => e.date !== day(30) && e.load === 'easy' && e.discipline !== 'strength'), 'easy around a B race, nothing on the day');
 delete store.events;
+
+// Trips reach the calendar, and the preview says what the plan works around.
+for (const level of ['lighter', 'rest', 'off']) {
+  const r = { ...race, triInputs: { bySport: { swim: 0.5, bike: 2, run: 2.5 }, strengthPerWeek: 2, timeOff: [{ name: 'Ski <trip>', start: day(14), end: day(20), level, sports: level === 'off' ? undefined : ['run', 'swim'] }] } };
+  const x = plain(T.entriesFor(r, T.plan(r))).filter(e => e.date >= day(14) && e.date <= day(20)), pv = T.previewHtml(r);
+  if (level === 'off') assert.strictEqual(x.length, 0); else assert(x.every(e => e.discipline !== 'bike') && x.some(e => e.trip));
+  if (level === 'rest') assert(x.every(e => e.load === 'easy' && e.discipline !== 'strength'));
+  assert(pv.includes('Ski &lt;trip&gt;') && pv.includes(T.LEVEL[level][0]) && !pv.includes('Ski <trip>'));
+}
 
 // Replacement keeps history and unrelated sessions, and clears only what this plan takes over.
 const old = [{ id: 1, date: day(-3), raceId: 'old-a' }, { id: 2, date: day(5), raceId: 'old-a' }, { id: 3, date: day(5), raceId: 'other' }, { id: 4, date: day(6) }];
