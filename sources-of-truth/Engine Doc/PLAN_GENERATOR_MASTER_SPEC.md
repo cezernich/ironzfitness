@@ -43,6 +43,16 @@ When the user presses "Generate & Schedule Plan," these inputs are available:
 | strengthSetup.split | onboarding | "upper_lower" or "full_body" etc. |
 | equipmentProfile | profile | ["barbell-rack", "dumbbells", "bench", "cable-machine", ...] |
 
+### Build Plan questions (21 December 2026)
+
+The first question is "Are you training for a race?" Only ask a question if its answer changes the plan.
+
+- **Race:** sport, distance, date, goal, strength sessions a week (0 to 3), then test numbers and training days. `selectedSports` comes from the race, not from a separate question. `strengthRole` is always `race_performance` and the split is `fullBody`. A tune-up (B) race skips goal and strength.
+- **No race:** sports, plan length, session length, days a week, test numbers, and strength setup if strength is selected. `strengthRole` is asked only when strength is combined with other sports.
+- **Strength count is the athlete's choice.** Session tables in section 4 give the suggested number, but never schedule more strength sessions than the athlete asked for, including none.
+- **No race means no race sizing.** Don't apply race session targets or schedule a brick automatically.
+- The old lead-in question was removed because nothing used the answer. Section 3's lead-in guidance is unchanged.
+
 ### Plan-build acceptance and failure contract (9 November 2026)
 
 - Translate onboarding race IDs `5k`, `10k` and `century` to the live planner's `fiveK`, `tenK` and `centuryRide`. Regeneration must also accept these supported IDs in older saved races. Unknown distances must not be silently replaced with a different event's training prescription.
