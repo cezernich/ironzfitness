@@ -12,6 +12,7 @@ IronZ's method has two domains. Keep them separate.
 |---|---|---|---|
 | **Plan generation** | What plan does an athlete get? (classification, phases, session distribution, workouts, zones, strength, nutrition and hydration targets, safety, tone) | `Engine Doc/PLAN_GENERATOR_MASTER_SPEC.md` (v2.5) | **Authoritative** |
 | Plan generation pipeline | In what order does the generator run? | `RULE_ENGINE_SPEC.md` | **Authoritative** |
+| **Triathlon planning method** | Plan length, phases, peak hours, sessions, 80/20 split, scoring | `triathlon/TRIATHLON_METHOD.md` with `triathlon/triathlon-rules.json` | **Approved, not connected.** Replaces the master spec's triathlon planning rules once the Rule Engine uses it. The live app still follows the master spec. |
 | Plan output contract | What shape is a generated plan? | `PLAN_SCHEMA.json` | **Authoritative** |
 | **Adaptive coaching** | How does the plan change day to day and week to week once the athlete is training? (readiness, grading, auto vs proposed changes, briefs, reviews, measured hydration) | `docs/COACH_AGENT_SPEC.md` | **Draft** (PR #17, open policy questions). Not authoritative until merged; will move into this folder after approval. |
 

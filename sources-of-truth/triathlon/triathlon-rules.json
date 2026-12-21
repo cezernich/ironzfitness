@@ -1,0 +1,99 @@
+{
+  "id": "ironz-triathlon", "version": "1.0.0", "status": "approved 2026-12-21; not connected to the live app yet",
+  "phases": ["maintenance", "build", "peak", "taper"],
+  "planWeeks": {
+    "_note": "TRI-LEN-001. Build + peak + taper. Always 12 to 24. Less experience = longer ramp.",
+    "sprint":      { "beginner": 14, "intermediate": 12, "advanced": 12 },
+    "olympic":     { "beginner": 16, "intermediate": 14, "advanced": 14 },
+    "halfIronman": { "beginner": 20, "intermediate": 18, "advanced": 18 },
+    "ironman":     { "beginner": 24, "intermediate": 24, "advanced": 24 }
+  },
+  "taperWeeks": { "sprint": 2, "olympic": 2, "halfIronman": 2, "ironman": 3 },
+  "taperVolume": { "2": [0.65, 0.4], "3": [0.75, 0.55, 0.35] },
+  "peakPhaseWeeks": { "sprint": 3, "olympic": 3, "halfIronman": 4, "ironman": 7 },
+  "minWeeksToBuildPlan": 6,
+  "peakHours": {
+    "_note": "TRI-VOL-001. Swim+bike+run hours in the heaviest weeks. Strength is separate.",
+    "sprint":      { "beginner": { "finish": 4,  "get_faster": 5,    "pr": 6 },    "intermediate": { "finish": 5.5, "get_faster": 6.5, "pr": 8 },  "advanced": { "finish": 7,  "get_faster": 8.5, "pr": 10 } },
+    "olympic":     { "beginner": { "finish": 6,  "get_faster": 7,    "pr": 8 },    "intermediate": { "finish": 7.5, "get_faster": 9,   "pr": 10.5 }, "advanced": { "finish": 9,  "get_faster": 11,  "pr": 13 } },
+    "halfIronman": { "beginner": { "finish": 10, "get_faster": 10.5, "pr": 11 },   "intermediate": { "finish": 10.5, "get_faster": 12,  "pr": 13 }, "advanced": { "finish": 11.5, "get_faster": 12.5, "pr": 14 } },
+    "ironman":     { "beginner": { "finish": 12.5, "get_faster": 13, "pr": 14 },   "intermediate": { "finish": 13,  "get_faster": 15,  "pr": 17 },  "advanced": { "finish": 15, "get_faster": 17,  "pr": 18 } }
+  },
+  "topEndPeak": { "_note": "TRI-VOL-002. Advanced + PR only, and only if the athlete says they have this many hours.", "halfIronman": 15, "ironman": 19 },
+  "startShareOfPeak": { "target": 0.65, "max": 0.7 },
+  "maxStartOverCurrent": 1.1,
+  "maxLoadWeekGrowth": 1.1,
+  "maxPeakOverCurrent": 2.25,
+  "recovery": { "cycleWeeks": 4, "olderCycleWeeks": 3, "olderAge": 50, "volumeCut": 0.35, "hardShare": 0.12 },
+  "rungs": [[2,3,2],[2,3,3],[3,3,3],[3,4,3],[3,4,4],[4,4,4]],
+  "peakRung": {
+    "_note": "TRI-FREQ-001. Highest rung reached, 1 to 6. Every rung has 3+ rides, then capped by race.",
+    "beginner":     { "finish": 1, "get_faster": 1, "pr": 2 },
+    "intermediate": { "finish": 2, "get_faster": 3, "pr": 4 },
+    "advanced":     { "finish": 3, "get_faster": 5, "pr": 6 }
+  },
+  "rungCapByRace": { "sprint": 3, "olympic": 4, "halfIronman": 5, "ironman": 6 },
+  "minAverageSessionMin": 45,
+  "minEasySessionMin": 20,
+  "sportShare": { "sprint": [0.24,0.43,0.33], "olympic": [0.22,0.45,0.33], "halfIronman": [0.20,0.48,0.32], "ironman": [0.17,0.51,0.32] },
+  "intensity": {
+    "lowTarget": 0.8, "sportLowMin": 0.75, "sportLowMax": 0.85,
+    "moderateShareOfHard": {
+      "_note": "TRI-INT-002. How the hard 20% splits. Remainder is high (Z4-5).",
+      "sprint":      { "maintenance": 0.5, "buildEarly": 0.5, "buildLate": 0.35, "peak": 0.25, "taper": 0.25 },
+      "olympic":     { "maintenance": 0.5, "buildEarly": 0.5, "buildLate": 0.45, "peak": 0.4,  "taper": 0.4 },
+      "halfIronman": { "maintenance": 0.5, "buildEarly": 0.4, "buildLate": 0.55, "peak": 0.7,  "taper": 0.7 },
+      "ironman":     { "maintenance": 0.5, "buildEarly": 0.4, "buildLate": 0.6,  "peak": 0.85, "taper": 0.85 }
+    },
+    "maxHardDays": { "maintenance": 2, "buildEarly": 2, "buildLate": 3, "peak": 3, "taper": 2 }
+  },
+  "lowCeiling": {
+    "_note": "TRI-ZONE-001. Above this = counts toward the 20%.",
+    "bikePctFtp": 0.8, "runPctThresholdSpeed": 0.87, "swimPctCssSpeed": 0.91, "hrPctLthr": 0.9, "hrPctMax": 0.78,
+    "metricOrder": { "swim": ["pace"], "bike": ["power","hr"], "run": ["pace","hr"] }
+  },
+  "longSession": {
+    "_note": "TRI-LONG-001. Minutes. Share cap depends on how many sessions that sport has.",
+    "bikeCap": { "sprint": { "beginner": 75, "intermediate": 90, "advanced": 120 }, "olympic": { "beginner": 120, "intermediate": 150, "advanced": 180 }, "halfIronman": { "beginner": 180, "intermediate": 210, "advanced": 240 }, "ironman": { "beginner": 300, "intermediate": 330, "advanced": 360 } },
+    "runCap":  { "sprint": { "beginner": 45, "intermediate": 60, "advanced": 75 }, "olympic": { "beginner": 75, "intermediate": 90, "advanced": 100 }, "halfIronman": { "beginner": 105, "intermediate": 115, "advanced": 120 }, "ironman": { "beginner": 150, "intermediate": 150, "advanced": 150 } },
+    "bikeShare": { "2": 0.7, "3": 0.6, "4": 0.6 },
+    "runShare":  { "2": 0.6, "3": 0.5, "4": 0.5 }
+  },
+  "brickRun": {
+    "_note": "TRI-BRICK-001. Minutes of easy running off the long ride, load weeks only.",
+    "buildLate": { "sprint": 10, "olympic": 15, "halfIronman": 20, "ironman": 20 },
+    "peak":      { "sprint": 15, "olympic": 20, "halfIronman": 30, "ironman": 35 }
+  },
+  "raceWeekScale": { "sprint": 0.7, "olympic": 0.8, "halfIronman": 1, "ironman": 1 },
+  "rideFromBikeSplit": {
+    "_note": "TRI-LONG-002. Longest ride target = estimated bike split x ratio x goal factor, kept inside min/max minutes. The split is estimated from tested FTP per kg only, never from a self-reported time. Uses raw FTP per kg on the baseline (30-year-old male) scale, because age and gender adjustment would overstate real speed. Sprint and Olympic keep the level caps.",
+    "halfIronman": { "miles": 56,  "ratio": 1.15, "min": 150, "max": 240, "speedFactor": 1.05 },
+    "ironman":     { "miles": 112, "ratio": 1.0,  "min": 270, "max": 360, "speedFactor": 1.0 },
+    "goalFactor": { "finish": 0.9, "get_faster": 1.0, "pr": 1.1 },
+    "mphByScore": [[1,12.5],[33,15.5],[67,19.5],[99,23.5]],
+    "scoreIfUnknown": { "beginner": 20, "intermediate": 50, "advanced": 80 },
+    "peakShare": { "3": 0.7, "4": 0.65 },
+    "warnBelow": 0.65
+  },
+  "startDefaults": {
+    "_note": "TRI-START-001. Used only when the athlete skips the question. Minutes: beginner, intermediate, advanced.",
+    "hoursShareOfPeak": 0.5, "minHours": 3,
+    "longRide": { "sprint": [45,60,75], "olympic": [60,75,90], "halfIronman": [75,100,120], "ironman": [90,120,150] },
+    "longRun":  { "sprint": [20,30,45], "olympic": [30,45,60], "halfIronman": [40,60,75],   "ironman": [45,70,90] }
+  },
+  "longGrowth": { "pct": 0.1, "minRide": 10, "minRun": 5 },
+  "scoring": {
+    "_note": "TRI-SCORE-001. 1 to 99 per sport, age and gender adjusted. 33 = beginner/intermediate line, 67 = intermediate/advanced line. Not a percentile. Each row: maxAge, male [beginner, advanced], female [beginner, advanced]. Cut-offs are the app's existing level tables.",
+    "run5kSec":   [[17,[1680,1260],[1980,1500]],[20,[1800,1320],[2100,1560]],[29,[1860,1380],[2160,1620]],[39,[1920,1440],[2220,1680]],[49,[2040,1560],[2340,1800]],[59,[2220,1740],[2580,1980]],[120,[2460,1920],[2880,2220]]],
+    "bikeWkg":    [[20,[1.8,3.2],[1.5,2.7]],[34,[2.0,3.5],[1.7,3.0]],[49,[1.8,3.2],[1.5,2.7]],[64,[1.5,2.8],[1.3,2.4]],[120,[1.3,2.4],[1.1,2.0]]],
+    "swimCssSec": [[20,[145,100],[160,115]],[34,[150,105],[165,120]],[49,[160,115],[175,130]],[64,[175,130],[190,145]],[120,[190,145],[210,165]]],
+    "floorRatio": 0.6, "eliteRatio": { "run": 1.55, "bike": 1.6, "swim": 1.5 },
+    "overallWeights": { "swim": 0.2, "bike": 0.45, "run": 0.35 }, "levelLines": [33, 67]
+  },
+  "weakSport": {
+    "_note": "TRI-WEAK-001. Gap = average of the other two scores minus this one. Applies in build and peak.",
+    "gap": 20, "bigGap": 40, "shareShift": 0.03, "maxSwims": 5, "maxRides": 4, "minBikeShare": 0.42, "stages": ["buildEarly","buildLate","peak"]
+  },
+  "testing": { "minWeeksBetween": 5, "noTestDaysBeforeRace": 30 },
+  "strengthPerWeek": { "maintenance": 2, "buildEarly": 2, "buildLate": 1, "peak": 1, "taper": 0 }
+}

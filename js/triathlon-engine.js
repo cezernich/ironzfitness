@@ -1,0 +1,248 @@
+// IronZ triathlon planning stage. Method: sources-of-truth/triathlon/TRIATHLON_METHOD.md
+// NOT connected to the live app: index.html does not load it and nothing calls it.
+// Every number comes from triathlon-rules.json, passed in as R. Do not hard-code training values here.
+// Pure: same input + rules = same plan. No clock, storage, network or AI.
+(function (root) {
+  'use strict';
+  const DAY = 86400000, SPORTS = ['swim', 'bike', 'run'];
+  const ms = s => Date.parse(s + 'T00:00:00Z'), iso = t => new Date(t).toISOString().slice(0, 10);
+  const monday = t => t - ((new Date(t).getUTCDay() + 6) % 7) * DAY;
+  const r5 = m => Math.round(m / 5) * 5, sum = a => a.reduce((x, y) => x + y, 0);
+
+  // Blocks are 3 or 4 weeks (2-3 load + 1 recovery). The last block runs straight into the taper.
+  // The athlete's preferred cycle fills the end of the plan; any odd-sized blocks go first.
+  function layout(n, cycle) {
+    const total = n + 1, other = cycle === 4 ? 3 : 4; let odd = 0;
+    while (odd * other <= total && (total - odd * other) % cycle) odd++;
+    let sizes = odd * other <= total ? [...Array(odd).fill(other), ...Array((total - odd * other) / cycle).fill(cycle)] : null;
+    if (!sizes) sizes = total === 5 ? [2, 3] : [total]; // too short for full blocks
+    const out = []; sizes.forEach((z, k) => { for (let q = 0; q < z - 1; q++) out.push('load'); if (k < sizes.length - 1) out.push('recovery'); });
+    return out;
+  }
+
+  // ---- Athlete scores ----
+  function scoreOne(sport, value, age, sex, R) {
+    if (!(value > 0)) return null;
+    const C = R.scoring, key = { run: 'run5kSec', bike: 'bikeWkg', swim: 'swimCssSec' }[sport];
+    const row = C[key].find(x => (age || 30) <= x[0]);
+    const cut = sex === 'male' ? row[1] : sex === 'female' ? row[2] : [0, 1].map(i => (row[1][i] + row[2][i]) / 2);
+    const perf = v => sport === 'bike' ? v : 1 / v; // pace becomes speed, so higher is always better
+    const p = perf(value), b = perf(cut[0]), a = perf(cut[1]), lo = b * C.floorRatio, hi = a * C.eliteRatio[sport];
+    const y = p < b ? 1 + 32 * (p - lo) / (b - lo) : p < a ? 33 + 34 * (p - b) / (a - b) : 67 + 32 * (p - a) / (hi - a);
+    return Math.max(1, Math.min(99, Math.round(y)));
+  }
+  // Swim uses the 400 and 200 (critical swim speed), bike uses FTP per kg, run uses 5K time.
+  function scoreAthlete(a, R) {
+    const css = a.cssSecPer100 || (a.swim400Sec > a.swim200Sec && a.swim200Sec > 0 ? (a.swim400Sec - a.swim200Sec) / 2 : null);
+    const scores = { swim: scoreOne('swim', css, a.age, a.sex, R), bike: scoreOne('bike', a.ftp && a.weightKg ? a.ftp / a.weightKg : null, a.age, a.sex, R), run: scoreOne('run', a.run5kSec, a.age, a.sex, R) };
+    const w = R.scoring.overallWeights, known = SPORTS.filter(s => scores[s] != null);
+    const overall = known.length ? Math.round(sum(known.map(s => scores[s] * w[s])) / sum(known.map(s => w[s]))) : null;
+    const [x, y] = R.scoring.levelLines;
+    return { scores, overall, level: overall == null ? 'intermediate' : overall < x ? 'beginner' : overall < y ? 'intermediate' : 'advanced', missing: SPORTS.filter(s => scores[s] == null) };
+  }
+  function weakSport(scores, R) {
+    if (!scores || SPORTS.some(s => scores[s] == null)) return null; // needs all three
+    const gaps = SPORTS.map(s => ({ sport: s, gap: sum(SPORTS.filter(o => o !== s).map(o => scores[o])) / 2 - scores[s] })).sort((a, b) => b.gap - a.gap);
+    const g = gaps[0]; if (g.gap < R.weakSport.gap) return null;
+    return { sport: g.sport, gap: Math.round(g.gap), steps: g.gap >= R.weakSport.bigGap ? 2 : 1 };
+  }
+
+  // Expected race bike split in minutes, and the longest ride it calls for.
+  function rideTarget(input, R) {
+    const B = R.rideFromBikeSplit, D = B[input.raceType]; if (!D) return null;
+    // Tested numbers only: athletes tend to guess their race times wrong.
+    const a0 = input.athlete || {}, tested = a0.ftp > 0 && a0.weightKg > 0;
+    const x = tested ? scoreOne('bike', a0.ftp / a0.weightKg, 30, 'male', R) : B.scoreIfUnknown[input.level], T = B.mphByScore;
+    const i = Math.max(1, T.findIndex(t => x <= t[0])), [a, u] = T[i - 1], [b, v] = T[i];
+    const split = D.miles / ((u + (v - u) * (x - a) / (b - a)) * D.speedFactor) * 60;
+    return { split: Math.round(split), basis: tested ? 'FTP per kg' : 'level, until the bike test', target: r5(Math.max(D.min, Math.min(D.max, split * D.ratio * B.goalFactor[input.goal]))) };
+  }
+
+  function generate(raw, R) {
+    const input = Object.assign({}, raw), flags = [], trace = [];
+    const scored = input.athlete ? scoreAthlete(input.athlete, R) : null;
+    if (!input.level) input.level = scored ? scored.level : 'intermediate';
+    if (!input.age && input.athlete) input.age = input.athlete.age;
+    const { raceType: race, level, goal } = input;
+    if (!R.planWeeks[race]) throw new Error('Unsupported race: ' + race);
+    if (!R.peakHours[race][level] || !R.peakHours[race][level][goal]) throw new Error('Unknown level or goal');
+    const lv = ['beginner', 'intermediate', 'advanced'].indexOf(level), SD = R.startDefaults, skipped = [];
+    if (!(input.currentWeeklyHours > 0)) { input.currentWeeklyHours = Math.max(SD.minHours, R.peakHours[race][level][goal] * SD.hoursShareOfPeak); skipped.push('weekly hours'); }
+    if (!(input.recentLongRide > 0)) { input.recentLongRide = SD.longRide[race][lv]; skipped.push('long ride'); }
+    if (!(input.recentLongRun > 0)) { input.recentLongRun = SD.longRun[race][lv]; skipped.push('long run'); }
+    if (skipped.length) flags.push({ code: 'DEFAULT_START', msg: 'Standard starting point used for: ' + skipped.join(', ') });
+    const ride = rideTarget(input, R);
+    if (ride) trace.push(`TRI-LONG-002 expected bike split ${ride.split} min (${ride.basis}), longest ride target ${ride.target} min`);
+    const weak = weakSport(scored && scored.scores, R);
+    if (weak) trace.push(`TRI-WEAK-001 ${weak.sport} is ${weak.gap} points behind the other two`);
+    const raceMon = monday(ms(input.raceDate)), startMon = monday(ms(input.startDate));
+    const avail = Math.round((raceMon - startMon) / (7 * DAY)) + 1;
+    if (avail < R.minWeeksToBuildPlan) throw new Error('Race is too close to build a plan (' + avail + ' weeks)');
+    const want = R.planWeeks[race][level], weeks = Math.min(want, avail), maint = avail - weeks;
+    trace.push(`TRI-LEN-001 ${race}/${level}: ${want}-week plan, ${maint} maintenance weeks first`);
+    if (weeks < want) flags.push({ code: 'SHORT_NOTICE', msg: `${weeks} weeks available, ${want} recommended` });
+    const taper = R.taperWeeks[race], nTrain = weeks - taper;
+    const cycle = input.age >= R.recovery.olderAge ? R.recovery.olderCycleWeeks : R.recovery.cycleWeeks;
+    const allKinds = layout(maint + nTrain, cycle), maintKinds = allKinds.slice(0, maint), kinds = allKinds.slice(maint); // one rhythm across maintenance and plan
+    const nLoad = kinds.filter(k => k === 'load').length;
+    const peakLen = Math.min(R.peakPhaseWeeks[race], Math.max(1, Math.floor(nTrain / 2))), buildLen = nTrain - peakLen;
+
+    // Volume: choose the peak, then work back to a start the athlete can actually handle.
+    let peak = R.peakHours[race][level][goal];
+    if (level === 'advanced' && goal === 'pr' && R.topEndPeak[race] && input.maxWeeklyHours >= R.topEndPeak[race]) peak = R.topEndPeak[race];
+    const target = peak;
+    if (input.maxWeeklyHours && input.maxWeeklyHours < peak) { peak = input.maxWeeklyHours; flags.push({ code: 'TIME_CAPPED', msg: `Peak ${target}h limited to ${peak}h available` }); }
+    // Maintenance grows toward the start volume at most 5% per loading week.
+    const maintHours = []; let m = Math.min(input.currentWeeklyHours, R.startShareOfPeak.max * peak);
+    maintKinds.forEach((k, i) => {
+      if (k === 'recovery') { maintHours.push(m * (1 - R.recovery.volumeCut)); return; }
+      if (i) m = Math.min(m * 1.05, Math.max(m, R.startShareOfPeak.target * peak));
+      maintHours.push(m);
+    });
+    const start = Math.min(Math.max(R.startShareOfPeak.target * peak, Math.min(m, R.startShareOfPeak.max * peak)), m * R.maxStartOverCurrent);
+    const steps = Math.max(1, nLoad - 2); // peak is reached on the second-to-last load week and held
+    const reach = Math.min(start * Math.pow(R.maxLoadWeekGrowth, steps), m * R.maxPeakOverCurrent);
+    if (reach < peak - 0.05) { flags.push({ code: 'PEAK_REDUCED', msg: `From ${input.currentWeeklyHours}h/week, a safe ramp reaches ${reach.toFixed(1)}h, not ${peak}h` }); peak = reach; }
+    const g = Math.pow(peak / start, 1 / steps);
+    trace.push(`TRI-VOL-001 peak ${peak.toFixed(1)}h, start ${start.toFixed(1)}h, +${((g - 1) * 100).toFixed(1)}% per load week`);
+
+    const topRung = Math.min(R.peakRung[level][goal], R.rungCapByRace[race]);
+    const plan = []; let li = 0, actual = 0, last = m, lastTest = -99; const best = { bike: input.recentLongRide, run: input.recentLongRun }, G = R.longGrowth;
+    for (let w = 0; w < avail; w++) {
+      const t = startMon + w * 7 * DAY, p = w - maint; let phase, stage, kind, hours, rung;
+      if (p < 0) { phase = stage = 'maintenance'; kind = maintKinds[w]; hours = maintHours[w]; rung = Math.max(1, topRung - 2); }
+      else if (p < nTrain) {
+        kind = kinds[p]; phase = p < buildLen ? 'build' : 'peak';
+        stage = phase === 'peak' ? 'peak' : p < buildLen / 2 ? 'buildEarly' : 'buildLate';
+        rung = Math.max(1, topRung - { buildEarly: 2, buildLate: 1, peak: 0 }[stage]);
+        if (kind === 'load') { last = hours = start * Math.pow(g, Math.min(li, steps)); li++; } else hours = last * (1 - R.recovery.volumeCut);
+      } else { phase = stage = 'taper'; kind = 'taper'; hours = peak * R.taperVolume[taper][p - nTrain]; rung = Math.max(1, topRung - 2); }
+      while (rung > 1 && hours * 60 / sum(R.rungs[rung - 1]) < R.minAverageSessionMin) rung--; // too little time for this many sessions
+      const daysToRace = (ms(input.raceDate) - t) / DAY - 6;
+      const test = p >= 0 && kind === 'recovery' && w - lastTest >= R.testing.minWeeksBetween && daysToRace > R.testing.noTestDaysBeforeRace
+        || w === 0 && daysToRace > R.testing.noTestDaysBeforeRace;
+      if (test) lastTest = w;
+      // Recovery, taper and growth all work from what the last loading week really was, not what was targeted.
+      if (kind === 'load' && actual) hours = Math.min(hours, actual * R.maxLoadWeekGrowth);
+      if (kind === 'recovery' && actual) hours = actual * (1 - R.recovery.volumeCut);
+      if (kind === 'taper' && actual) hours = Math.min(peak, actual) * R.taperVolume[taper][p - nTrain];
+      const longMax = { bike: Math.max(best.bike * (1 + G.pct), best.bike + G.minRide), run: Math.max(best.run * (1 + G.pct), best.run + G.minRun) };
+      const wk = week({ rideCap: ride && ride.target, longMax, weak: R.weakSport.stages.includes(stage) ? weak : null, w, start: iso(t), phase, stage, kind, hours, rung, test, race, level, raceDow: (new Date(ms(input.raceDate)).getUTCDay() + 6) % 7, raceWeek: w === avail - 1 }, R);
+      plan.push(wk);
+      if (kind === 'load') { actual = sum(wk.sessions.map(x => x.min)) / 60; best.bike = Math.max(best.bike, wk.longRide); best.run = Math.max(best.run, wk.longRun); }
+    }
+    const topRide = Math.max(...plan.map(k => k.longRide));
+    if (ride && topRide < ride.split * R.rideFromBikeSplit.warnBelow) flags.push({ code: 'LONG_RIDE_SHORT', msg: `Longest ride ${topRide} min is well under the expected ${ride.split} min bike split. More weekly hours would help.` });
+    return { ride, rulesVersion: R.version, input, athlete: scored, weakSport: weak, planWeeks: weeks, maintenanceWeeks: maint, targetPeakHours: target, peakHours: +peak.toFixed(1), flags, trace, weeks: plan };
+  }
+
+  // Where each sport's sessions land. Long ride Sat, long run Sun, hard bike Tue, hard run Thu.
+  const DAYS = { bike: ['Sat', 'Tue', 'Thu', 'Fri'], run: ['Sun', 'Thu', 'Tue', 'Fri'], swim: { 2: ['Wed', 'Fri'], 3: ['Wed', 'Fri', 'Sun'], 4: ['Tue', 'Wed', 'Fri', 'Sun'], 5: ['Tue', 'Wed', 'Thu', 'Fri', 'Sun'] } };
+
+  // Weak swim: more swims. Weak bike: one more ride. Weak run: more run time but no extra run (injury risk).
+  function helpWeak(k, share, counts, R, total, stage) {
+    // Full help in build, one step at most in peak so race-specific long sessions stay intact.
+    const W = R.weakSport, i = SPORTS.indexOf(k.sport), steps = stage === 'peak' ? 1 : k.steps, move = W.shareShift * (k.sport === 'run' ? 1 : steps);
+    // Only add sessions while the week still has room for proper ones.
+    const room = () => total / (sum(counts) + 1) >= R.minEasySessionMin * 1.75;
+    if (k.sport === 'swim') for (let q = 0; q < steps && counts[0] < W.maxSwims && room(); q++) counts[0]++;
+    if (k.sport === 'bike' && counts[1] < W.maxRides && room()) counts[1]++;
+    // The time comes evenly from the other two sports, and the bike never drops below its floor.
+    [0, 1, 2].filter(o => o !== i).forEach(o => { const amt = Math.max(0, o === 1 ? Math.min(move / 2, share[1] - W.minBikeShare) : move / 2); share[i] += amt; share[o] -= amt; });
+  }
+
+  function week(c, R) {
+    if (c.raceWeek) return raceWeek(c, R);
+    const I = R.intensity, total = c.hours * 60, share = R.sportShare[c.race].slice(), counts = R.rungs[c.rung - 1].slice();
+    if (c.weak) helpWeak(c.weak, share, counts, R, total, c.stage);
+    const mins = share.map(s => total * s), S = [];
+    const hardShare = c.kind === 'recovery' ? R.recovery.hardShare : 1 - I.lowTarget;
+    // Hard minutes per sport: at the target, limited by what fits in the quality sessions.
+    const longRide3 = I.maxHardDays[c.stage] >= 3 && c.kind === 'load';
+    SPORTS.forEach((sp, i) => {
+      const n = counts[i]; let tot = mins[i], hard = tot * hardShare;
+      // Brick run-off: extra session, not counted in the rung, but its minutes count as run volume.
+      if (sp === 'run' && c.kind === 'load' && R.brickRun[c.stage]) {
+        const b = Math.min(R.brickRun[c.stage][c.race], tot * 0.12); tot -= b;
+        S.push({ day: 'Sat', sport: 'run', type: 'brick', min: b, hard: 0 });
+      }
+      let long = 0; const easyMin = Math.min(R.minEasySessionMin, tot / n * 0.6);
+      if (sp !== 'swim') {
+        const viaSplit = sp === 'bike' && c.rideCap;
+        const cap = viaSplit ? c.rideCap : R.longSession[sp + 'Cap'][c.race][c.level];
+        const shareCap = viaSplit && c.stage === 'peak' ? R.rideFromBikeSplit.peakShare[n] : R.longSession[sp + 'Share'][n];
+        long = Math.min(cap, tot * shareCap, c.longMax[sp]);
+      }
+      // If recent long sessions are short, the whole sport starts smaller instead of piling time into other days.
+      if (sp !== 'swim' && tot > long * (1 + (n - 1) * 0.9)) { hard *= long * (1 + (n - 1) * 0.9) / tot; tot = long * (1 + (n - 1) * 0.9); }
+      // Never let the long session squeeze out the quality work that keeps the sport inside its 75-85% band.
+      if (sp !== 'swim' && c.kind === 'load') long = Math.min(long, tot - easyMin * (n - 2) - tot * 0.18 / 0.6);
+      const rest = tot - long, slots = sp === 'swim' ? n : n - 1;
+      const days = sp === 'swim' ? DAYS.swim[n] : DAYS[sp];
+      if (sp === 'swim') {
+        for (let k = 0; k < n; k++) S.push({ day: days[k], sport: sp, type: k < Math.min(2, n) && hard > 0 ? 'css' : 'easy', min: tot / n, hard: k < 2 ? hard / 2 : 0 });
+      } else {
+        // The quality session is longer than an even share so its hard minutes stay within 60% of it.
+        const q = slots === 1 ? rest : Math.min(rest * 0.7, long, Math.max(rest / slots, rest - easyMin * (slots - 1)), Math.max(rest / slots * 1.5, Math.min(hard, 75) / 0.6, 40));
+        const qHard = Math.min(hard, q * 0.6, sp === 'bike' ? 75 : 60);
+        const spill = sp === 'bike' && longRide3 ? Math.min(hard - qHard, long * 0.3) : 0;
+        S.push({ day: days[0], sport: sp, type: 'long', min: long, hard: spill });
+        S.push({ day: days[1], sport: sp, type: 'quality', min: q, hard: qHard });
+        for (let k = 1; k < slots; k++) S.push({ day: days[k + 1], sport: sp, type: 'easy', min: (rest - q) / (slots - 1), hard: 0 });
+      }
+    });
+    if (c.test) S.forEach(s => { if (s.type === 'quality') { s.type = 'test'; s.test = s.sport === 'bike' ? 'FTP' : 'run threshold'; } });
+    if (c.test) { const f = S.find(s => s.sport === 'swim' && s.day === 'Fri'); f.type = 'test'; f.test = 'CSS'; }
+    const modShare = I.moderateShareOfHard[c.race][c.stage];
+    S.forEach(s => { s.min = Math.max(5, Math.round(s.min)); s.hard = Math.round(s.hard); });
+    const by = sp => S.filter(s => s.sport === sp), low = a => 1 - sum(a.map(s => s.hard)) / sum(a.map(s => s.min));
+    const hardMin = sum(S.map(s => s.hard));
+    return { week: c.w + 1, start: c.start, phase: c.phase, stage: c.stage, kind: c.kind, raceWeek: c.raceWeek, hours: +(sum(S.map(s => s.min)) / 60).toFixed(1),
+      counts: { swim: counts[0], bike: counts[1], run: counts[2] }, strength: R.strengthPerWeek[c.stage], test: !!c.test,
+      low: { total: low(S), swim: low(by('swim')), bike: low(by('bike')), run: low(by('run')) },
+      hardMinutes: hardMin, moderateMinutes: Math.round(hardMin * modShare), highMinutes: hardMin - Math.round(hardMin * modShare),
+      longRide: S.find(s => s.sport === 'bike' && s.type === 'long').min, longRun: S.find(s => s.sport === 'run' && s.type === 'long').min, sessions: S };
+  }
+
+  // Race week: short, sharp, nothing long. Counted back from race day.
+  function raceWeek(c, R) {
+    const D = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'], k = Math.min(R.raceWeekScale[c.race], c.hours * 60 / 140);
+    const S = [[5, 'bike', 'openers', 50, 8], [4, 'swim', 'openers', 30, 5], [3, 'run', 'openers', 30, 5], [1, 'bike', 'shakeout', 20, 2], [1, 'run', 'shakeout', 10, 1]]
+      .filter(x => c.raceDow - x[0] >= 0).map(x => ({ day: D[c.raceDow - x[0]], sport: x[1], type: x[2], min: r5(x[3] * k), hard: x[4] }));
+    const min = sum(S.map(s => s.min)), hard = sum(S.map(s => s.hard)), n = sp => S.filter(s => s.sport === sp).length;
+    const lo = sp => { const a = S.filter(s => s.sport === sp); return a.length ? 1 - sum(a.map(s => s.hard)) / sum(a.map(s => s.min)) : 1; };
+    S.push({ day: D[c.raceDow], sport: 'race', type: 'race', min: 0, hard: 0 });
+    const mod = Math.round(hard * R.intensity.moderateShareOfHard[c.race].taper);
+    return { week: c.w + 1, start: c.start, phase: 'taper', stage: 'taper', kind: 'taper', raceWeek: true, hours: +(min / 60).toFixed(1), counts: { swim: n('swim'), bike: n('bike'), run: n('run') },
+      strength: 0, test: false, low: { total: min ? 1 - hard / min : 1, swim: lo('swim'), bike: lo('bike'), run: lo('run') }, hardMinutes: hard, moderateMinutes: mod, highMinutes: hard - mod, longRide: 0, longRun: 0, sessions: S };
+  }
+
+  // Midweek check: what is left of this week's hard budget? Only ever removes intensity.
+  function midweek(wk, done, today) {
+    const order = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'], i = order.indexOf(today);
+    const used = sum(done.map(d => d.hard)); let left = Math.max(0, wk.hardMinutes - used); const changes = [];
+    const sessions = wk.sessions.filter(s => order.indexOf(s.day) >= i).map(s => ({ ...s })).sort((a, b) => order.indexOf(a.day) - order.indexOf(b.day));
+    sessions.forEach(s => {
+      if (!s.hard) return;
+      const allow = Math.min(s.hard, left); left -= allow;
+      if (allow >= s.hard) return;
+      const to = allow >= 10 ? allow : 0; // under 10 min is not worth a hard session
+      changes.push({ day: s.day, sport: s.sport, from: s.hard, to }); s.hard = to; if (!to) s.type = s.type === 'long' ? 'long' : 'easy';
+    });
+    return { budget: wk.hardMinutes, used, sessions, changes };
+  }
+
+  // Which side of the easy line was it? Uses the best metric the athlete has.
+  function lowCeiling(sport, a, R) {
+    const Z = R.lowCeiling;
+    for (const m of Z.metricOrder[sport]) {
+      if (sport === 'swim' && a.cssSecPer100) return { metric: 'pace', secPer100: Math.round(a.cssSecPer100 / Z.swimPctCssSpeed) };
+      if (sport === 'bike' && m === 'power' && a.ftp) return { metric: 'power', watts: Math.round(a.ftp * Z.bikePctFtp) };
+      if (sport === 'run' && m === 'pace' && a.thresholdSecPerMile) return { metric: 'pace', secPerMile: Math.round(a.thresholdSecPerMile / Z.runPctThresholdSpeed) };
+      if (m === 'hr') { const l = a.lthr && a.lthr[sport]; if (l) return { metric: 'hr', bpm: Math.round(l * Z.hrPctLthr), basis: 'LTHR' }; if (a.maxHr) return { metric: 'hr', bpm: Math.round(a.maxHr * Z.hrPctMax), basis: 'max HR' }; }
+    }
+    return { metric: 'rpe', max: 4 };
+  }
+  const api = { generate, rideTarget, scoreAthlete, weakSport, midweek, lowCeiling, layout };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.TriathlonEngine = api;
+})(typeof window !== 'undefined' ? window : globalThis);
