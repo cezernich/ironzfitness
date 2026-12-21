@@ -99,6 +99,7 @@
     "bp-v2-4":       { pct: 72, label: "Thresholds" },
     "bp-v2-6":       { pct: 80, label: "Strength" },
     "bp-v2-4b":      { pct: 85, label: "Long Days" },
+    "bp-v2-tri":     { pct: 90, label: "Your Training" },
     "bp-v2-5":       { pct: 90, label: "Schedule" },
     "bp-v2-7":       { pct: 96, label: "Preview" },
     "bp-v2-done":    { pct: 100, label: "Ready" },
@@ -460,6 +461,14 @@
     _state.thresholds = _loadExistingThresholds();
     _clearBuildPlanScreens();
     _openBuildPlanOverlay();
+    if (_triActive()) {
+      if (_state.currentRace.triInputs) {
+        const t = _state.currentRace.triInputs, low = d => String(d || "").toLowerCase() || null;
+        _state.longDays = { longRun: low(t.longRunDay), longRide: low(t.longRideDay) };
+      }
+      goTo("bp-v2-4b"); _renderLongDayBlocks();
+      return;
+    }
     goTo("bp-v2-5");
     _renderSchedule();
   }
@@ -601,6 +610,7 @@
     _state.longDays = { longRun: null, longRide: null };
     _state.schedule = { mon: [], tue: [], wed: [], thu: [], fri: [], sat: [], sun: [] };
     _state._editingPlanId = null;
+    _state.triInputs = null;
     // Reset the "user touched the schedule chips" flag so a fresh Build
     // Plan run starts clean. Flipped true by any chip add/remove/drag so
     // _saveLongDaysAndContinue knows to preserve (not wipe) user edits.
@@ -1060,6 +1070,8 @@
       goTo(_state.trainingGoals.includes("race") ? "bp-v2-3-race" : "bp-v2-3-norace");
       return;
     }
+    if (currentScreen === "bp-v2-tri") { goTo("bp-v2-4b"); _renderLongDayBlocks(); return; }
+    if (currentScreen === "bp-v2-7") { goTo(_triActive() ? "bp-v2-tri" : "bp-v2-5"); return; }
     if (currentScreen === "bp-v2-5") {
       // When editing an existing plan we jump straight into bp-v2-5,
       // so "Back" should dismiss the modal rather than walk backwards
@@ -2547,6 +2559,7 @@
   function _longSportsForRace(race) {
     if (!race || !race.date || !race.type) return [];
     const t = race.type;
+    if (_triActive()) return ["run", "bike"];
     if (["marathon", "halfMarathon", "ultra"].includes(t)) return ["run"];
     if (["century", "granFondo", "stage"].includes(t))     return ["bike"];
     if (["halfIronman", "ironman"].includes(t))            return ["run", "bike"];
@@ -2652,7 +2665,81 @@
     refreshGroup(rideRoot, "data-longride", runSel, "longRide");
   }
 
+  // ── Triathlon engine (see js/triathlon-plan.js) ─────────────────────
+  // Replaces the Weekly Schedule screen with a short training-history screen:
+  // the engine decides which session goes on which day.
+  function _triActive() {
+    const T = typeof window !== "undefined" && window.TriathlonPlan, r = _state.currentRace;
+    return !!(T && T.enabled() && r && r.date && T.isTriathlon(r.type) && String(r.priority || "A").toUpperCase() === "A"
+      && _state.trainingGoals.includes("race") && ["swim", "bike", "run"].every(s => _state.selectedSports.includes(s)));
+  }
+
+  function _renderTriScreen() {
+    const last = (_lsGet("events", []) || []).filter(e => e && e.triInputs).pop();
+    const t = _state.triInputs || _state.currentRace.triInputs || (last && last.triInputs) || {};
+    const set = (id, v) => { const el = document.getElementById(id); if (el) el.value = v == null ? "" : v; };
+    set("bp-v2-tri-hours", t.weeklyHours); set("bp-v2-tri-max", t.maxHours);
+    set("bp-v2-tri-ride", t.longRideMin ? t.longRideMin / 60 : null); set("bp-v2-tri-run", t.longRunMin);
+    const now = window.TriathlonPlan.today();
+    set("bp-v2-tri-start", _state.triInputs && t.startDate >= now ? t.startDate : now);
+    const start = document.getElementById("bp-v2-tri-start"); if (start) { start.min = now; start.max = _state.currentRace.date; }
+    const longs = [_state.longDays.longRun, _state.longDays.longRide];
+    const days = (t.days || ["Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]).map(d => d.toLowerCase());
+    document.querySelectorAll("#bp-v2-tri [data-triday]").forEach(el => {
+      const d = el.getAttribute("data-triday"), locked = longs.includes(d);
+      el.classList.toggle("is-selected", locked || days.includes(d));
+      el.setAttribute("aria-disabled", String(locked)); // stays highlighted: it is included, just not removable
+      el.title = locked ? "This is one of your long days." : "";
+    });
+    const err = document.getElementById("bp-v2-tri-error"); if (err) err.hidden = true;
+  }
+
+  function _toggleTriDay(btn) { if (btn && btn.getAttribute("aria-disabled") !== "true") btn.classList.toggle("is-selected"); }
+
+  function _saveTriAndContinue() {
+    const err = document.getElementById("bp-v2-tri-error");
+    const fail = msg => { if (err) { err.textContent = msg; err.hidden = false; err.scrollIntoView({ block: "center" }); } };
+    const num = (id, max, label) => {
+      const el = document.getElementById(id), raw = (el && el.value || "").trim();
+      if (!raw && !(el && el.validity && el.validity.badInput)) return undefined;
+      const v = Number(raw);
+      if (!raw || !Number.isFinite(v) || v <= 0 || v > max) throw new Error(label + " should be between 0 and " + max + ". Leave it blank if you're not sure.");
+      return v;
+    };
+    try {
+      const cap = d => d ? d.charAt(0).toUpperCase() + d.slice(1) : undefined;
+      const rideHours = num("bp-v2-tri-ride", 10, "Longest ride (hours)");
+      const days = Array.from(document.querySelectorAll("#bp-v2-tri [data-triday].is-selected")).map(el => cap(el.getAttribute("data-triday")));
+      if (days.length < 4) throw new Error("Pick at least 4 training days. Triathlon has three sports to fit in.");
+      const startDate = document.getElementById("bp-v2-tri-start")?.value || window.TriathlonPlan.today();
+      if (startDate < window.TriathlonPlan.today() || startDate >= _state.currentRace.date) throw new Error("Pick a start date between today and your race.");
+      const t = {
+        weeklyHours: num("bp-v2-tri-hours", 40, "Weekly hours"), maxHours: num("bp-v2-tri-max", 40, "Hours in your biggest week"),
+        longRideMin: rideHours ? Math.round(rideHours * 60) : undefined, longRunMin: num("bp-v2-tri-run", 300, "Longest run (minutes)"),
+        days, startDate, longRideDay: cap(_state.longDays.longRide), longRunDay: cap(_state.longDays.longRun),
+        strengthPerWeek: _state.selectedSports.includes("strength") ? _state.strengthSetup.sessionsPerWeek : 0,
+      };
+      if (t.maxHours && t.weeklyHours && t.maxHours < t.weeklyHours) throw new Error("Your biggest week can't be less than what you do now.");
+      _state.triInputs = t;
+      _state.currentRace.triInputs = t;
+      const sample = window.TriathlonPlan.sampleSchedule(_state.currentRace); // also proves a plan can be built
+      _BP_DAYS.forEach(d => { _state.schedule[d] = sample[d] || []; });
+      goTo("bp-v2-7");
+      _renderPlanPreview();
+    } catch (e) {
+      const close = /too close to build/.test(e.message);
+      fail(close ? "Your race is less than 6 weeks away, which is too soon to build a safe training plan. Pick a later race, or add this one to your calendar without a plan." : e.message);
+    }
+  }
+
   function _saveLongDaysAndContinue() {
+    if (_triActive()) {
+      if (!_state.longDays.longRun || !_state.longDays.longRide) { alert("Pick a day for both your long run and your long ride."); return; }
+      _lsSet("longDays", _state.longDays);
+      goTo("bp-v2-tri");
+      _renderTriScreen();
+      return;
+    }
     // Persist for the rule engine — classifier + session assembler read
     // localStorage["longDays"] and anchor long run / long ride placement
     // to these days.
@@ -4063,6 +4150,13 @@
   function _renderPlanPreview() {
     const body = document.getElementById("bp-v2-preview-body");
     if (!body) return;
+    if (typeof _triActive === "function" && _triActive()) {
+      try { body.innerHTML = window.TriathlonPlan.previewHtml(_state.currentRace); }
+      catch (e) { body.innerHTML = '<div class="ob-v2-callout ob-v2-callout--warning">' + _escape(e.message) + '</div>'; }
+      const note = document.getElementById("bp-v2-test-callout");
+      if (note) note.style.display = "none";
+      return;
+    }
     const race = _state.currentRace;
     const hasRace = _state.trainingGoals.includes("race") && race && race.date;
 
@@ -4313,8 +4407,21 @@
         // Attach preferences to each race so the generator picks them up.
         legacyEvents.forEach(r => { r.preferences = { ..._prefsForRace }; });
         const today = new Date().toISOString().slice(0, 10);
+        if (typeof _triActive === "function" && _triActive()) {
+          // New triathlon plan: stamp it, and take over from the A race it replaces.
+          const mine = legacyEvents[0], saved = _lsGet("events", []) || [];
+          const replaced = saved.filter(e => e && e.date >= today && (e.priority || "A").toUpperCase() === "A");
+          const same = e => e && e.date === mine.date && e.type === mine.type;
+          Object.assign(mine, {
+            planEngine: window.TriathlonPlan.ENGINE, goal: _state.currentRace.goal, triInputs: _state.triInputs,
+            supersedes: [...new Set(replaced.concat(saved.filter(same)).map(e => e.id))],
+          });
+          delete mine.level; // the engine works level out from test numbers
+          delete mine.preferences;
+          _state._triSameRace = same;
+        } else _state._triSameRace = null;
         const replacesARace = legacyEvents.some(e => (e.priority || "A").toUpperCase() === "A");
-        const existing = (_lsGet("events", []) || []).map(e =>
+        const existing = (_lsGet("events", []) || []).filter(e => !(_state._triSameRace && _state._triSameRace(e))).map(e =>
           replacesARace && e.date >= today && (e.priority || "A").toUpperCase() === "A"
             ? { ...e, priority: "B" } : e);
         draft.events = existing.concat(legacyEvents);
@@ -5401,6 +5508,7 @@
       _adjustStrengthCount, _applyStrengthCountSideEffects, _selectSplit, _toggleMuscle,
       _renderCustomDayList, _toggleMuscleForDay,
       _selectStrLength, _selectStrDuration, _selectStrRefresh, _setCustomRefresh, _saveStrengthAndContinue,
+      _renderTriScreen, _toggleTriDay, _saveTriAndContinue,
       _shouldShowLongDays, _renderLongDayBlocks, _selectLongDay, _saveLongDaysAndContinue,
       _renderSchedule, _removeSlot, _removeSlotAt,
       _openAddSlotPicker, _pickAddSlot, _closeAddSlotPicker,

@@ -1,0 +1,177 @@
+// Connects the triathlon engine to the app: reads the athlete, builds the plan, turns it into calendar sessions.
+// Training decisions live in js/triathlon-engine.js and triathlon-rules.json. This file only translates.
+//
+// Rollout: only races stamped with planEngine "steady" use it, and only admin accounts can create one.
+// Plans built before this existed are never stamped, so they are never touched.
+(function (root) {
+  'use strict';
+  const ENGINE = 'steady', TRI = ['sprint', 'olympic', 'halfIronman', 'ironman'];
+  const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'], sum = a => a.reduce((x, y) => x + y, 0);
+  const read = (k, f) => { try { const v = JSON.parse(root.localStorage.getItem(k)); return v == null ? f : v; } catch { return f; } };
+  const pad = n => String(n).padStart(2, '0');
+  const ymd = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+  const today = () => ymd(new Date());
+  const addDays = (iso, n) => new Date(Date.parse(iso + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
+  const seconds = v => { if (typeof v === 'number') return v; const p = String(v || '').split(':').map(Number); return p.length > 1 && p.every(Number.isFinite) ? p.reduce((t, n) => t * 60 + n, 0) : 0; };
+
+  const enabled = () => root._userRole === 'admin' && !!root.TriathlonEngine && !!root.TRIATHLON_RULES;
+  const isTriathlon = type => TRI.includes(type);
+  const handles = race => !!race && race.planEngine === ENGINE;
+
+  // ---- Athlete ----
+  function fiveKSeconds(run) {
+    if (!run) return null;
+    const M = { mile: 1609.344, '1mile': 1609.344, '5k': 5000, '10k': 10000, halfmarathon: 21097.5, half: 21097.5, marathon: 42195 };
+    const m = M[String(run.referenceDist || '').toLowerCase().replace(/[\s-]+/g, '')], t = seconds(run.referenceTime);
+    if (m && t) return Math.round(t * Math.pow(5000 / m, 1.06)); // standard race-time conversion
+    const th = seconds(run.thresholdPace); // per mile; 5K pace is roughly 6% faster than threshold
+    return th ? Math.round(th / 1.06 * 3.10686) : null;
+  }
+  function readAthlete() {
+    const p = read('profile', {}), z = read('trainingZones', {}), a = {};
+    let age = parseInt(p.age, 10);
+    if (p.birthday) { const b = new Date(p.birthday + 'T00:00:00'), n = new Date(); if (!isNaN(b)) age = n.getFullYear() - b.getFullYear() - (n < new Date(n.getFullYear(), b.getMonth(), b.getDate()) ? 1 : 0); }
+    if (age > 0) a.age = age;
+    const g = String(p.gender || '').toLowerCase(); if (g === 'male' || g === 'female') a.sex = g;
+    const w = parseFloat(p.weight); if (w > 0) a.weightKg = p.weightUnit === 'kg' ? w : w * 0.453592;
+    const ftp = parseFloat((z.biking || {}).ftp); if (ftp > 0) a.ftp = ftp;
+    const sw = z.swimming || {}, css = parseFloat(sw.css || sw.cssPace || sw.tPaceSec); if (css > 0) a.cssSecPer100 = css;
+    const k5 = fiveKSeconds(z.running); if (k5) a.run5kSec = k5;
+    return a;
+  }
+
+  function plan(race) {
+    if (!root.TriathlonEngine || !root.TRIATHLON_RULES) throw new Error('The triathlon planner did not load. Reload the app and try again.');
+    const i = race.triInputs || {};
+    return root.TriathlonEngine.generate({
+      raceType: race.type, raceDate: race.date, goal: race.goal || 'get_faster', startDate: i.startDate || today(),
+      currentWeeklyHours: i.weeklyHours, recentLongRide: i.longRideMin, recentLongRun: i.longRunMin, maxWeeklyHours: i.maxHours,
+      days: i.days, longRideDay: i.longRideDay, longRunDay: i.longRunDay, athlete: i.athlete || readAthlete(),
+    }, root.TRIATHLON_RULES);
+  }
+
+  // ---- Workouts ----
+  // Basic but correct sets: total time and hard minutes always match the plan. Richer sets come later.
+  const SPORT = { swim: ['Swim', 'swimming'], bike: ['Ride', 'cycling'], run: ['Run', 'running'] };
+  const TEXT = {
+    warm: { swim: 'Easy swimming with a few drills', bike: 'Easy spin, build cadence gradually', run: 'Easy jog, loosen up' },
+    easy: { swim: 'Smooth, relaxed swimming', bike: 'Steady and easy. You should be able to talk.', run: 'Easy, conversational pace' },
+    cool: { swim: 'Easy swimming', bike: 'Easy spin', run: 'Easy jog or walk' },
+    3: { swim: 'Strong and controlled, a little slower than CSS', bike: 'Moderate: strong but controlled', run: 'Moderate: comfortably hard' },
+    4: { swim: 'CSS pace', bike: 'Threshold: hard but repeatable', run: 'Threshold: hard but repeatable' },
+    5: { swim: 'Faster than CSS', bike: 'Very hard, hold form', run: 'Very hard, hold form' },
+  };
+  function reps(total, len, rest, zone, sport) {
+    const n = Math.max(1, Math.round(total / len)), each = Math.max(1, Math.round(total / n));
+    return Object.assign({ type: 'main', duration: each, zone, label: TEXT[zone][sport] }, n > 1 ? { reps: n, rest } : {});
+  }
+  const stepMin = s => s.duration * (s.reps || 1) + (s.rest || 0) * Math.max(0, (s.reps || 1) - 1);
+  function easySteps(sport, min) {
+    if (min < 20) return [{ type: 'main', duration: min, zone: 2, label: TEXT.easy[sport] }];
+    return [{ type: 'warmup', duration: 5, zone: 1, label: TEXT.warm[sport] }, { type: 'main', duration: min - 10, zone: 2, label: TEXT.easy[sport] }, { type: 'cooldown', duration: 5, zone: 1, label: TEXT.cool[sport] }];
+  }
+  function workout(s, moderateShare) {
+    const sp = s.sport, noun = SPORT[sp][0];
+    if (s.type === 'test') {
+      const t = root.getSessionTemplate && root.getSessionTemplate(sp, 'test', 1);
+      if (t) return { name: t.name, duration: t.duration, steps: t.steps, load: 'test', test: { swim: 'SWIM_CSS', bike: 'BIKE_FTP_20', run: 'RUN_5K_TT' }[sp] };
+    }
+    if (s.type === 'openers' || s.type === 'shakeout') return { name: (s.type === 'openers' ? 'Race Week ' : 'Shakeout ') + noun, duration: s.min, load: 'easy', steps: easySteps(sp, s.min).map(x => x.zone === 2 && s.type === 'openers' ? Object.assign({}, x, { label: TEXT.easy[sp] + ' Add 4 short pickups of 30 seconds.' }) : x) };
+    const kind = s.type === 'long' ? 'Long ' + noun : s.type === 'brick' ? 'Run Off the Bike' : 'Easy ' + noun;
+    if (!s.hard || s.hard < 5) return { name: kind, duration: s.min, load: s.type === 'long' ? 'long' : 'easy', steps: easySteps(sp, s.min) };
+    let mod = Math.round(s.hard * (s.type === 'long' ? 1 : moderateShare)), high = s.hard - mod;
+    if (high < 6) { mod = s.hard; high = 0; } else if (mod < 8) { high = s.hard; mod = 0; }
+    const L = { swim: { m: 5, r: 0.5 }, bike: { m: 15, r: 3 }, run: { m: 10, r: 2 } }[sp];
+    const H = high > 16 ? { swim: [3, 4], bike: [8, 4], run: [6, 4] }[sp] : { swim: [2, 5], bike: [4, 5], run: [3, 5] }[sp];
+    let main = [], warm, cool, fill, rest = 1;
+    for (; rest >= 0.25; rest -= 0.25) { // shorten recoveries before anything else if time is tight
+      const gap = v => sp === 'swim' ? v : Math.max(1, Math.round(v * rest));
+      main = []; if (high) main.push(reps(high, H[0], gap(L.r), H[1], sp)); if (mod) main.push(reps(mod, L.m, gap(L.r), 3, sp));
+      const used = sum(main.map(stepMin)); warm = Math.min(12, Math.max(5, Math.round((s.min - used) * 0.4))); cool = 5; fill = s.min - used - warm - cool;
+      if (fill >= 0) break;
+    }
+    if (fill < 0) { // very short session: one unbroken block between warm-up and cool-down
+      const spare = s.min - s.hard; cool = Math.max(2, Math.round(spare * 0.35)); warm = Math.max(2, spare - cool); fill = 0;
+      main = [{ type: 'main', duration: s.hard, zone: high > mod ? 4 : 3, label: TEXT[high > mod ? 4 : 3][sp] }];
+    }
+    const between = fill >= 3 ? [{ type: 'main', duration: Math.round(fill), zone: 2, label: TEXT.easy[sp] }] : [];
+    if (fill > 0 && fill < 3) warm += Math.round(fill);
+    const steps = [{ type: 'warmup', duration: warm, zone: 1, label: TEXT.warm[sp] }].concat(s.type === 'long' ? between.concat(main) : main.concat(between), [{ type: 'cooldown', duration: cool, zone: 1, label: TEXT.cool[sp] }]);
+    const name = s.type === 'long' ? 'Long Ride with Steady Blocks' : (high > mod ? (H[1] === 5 ? 'Hard ' : 'Threshold ') : 'Tempo ') + noun;
+    return { name, duration: s.min, steps, load: s.type === 'long' ? 'long' : high > mod ? 'hard' : 'moderate' };
+  }
+
+  // ---- Calendar sessions ----
+  const PHASE = { maintenance: 'Maintenance', build: 'Build', peak: 'Peak', taper: 'Taper' };
+  function entriesFor(race, built) {
+    const from = [today(), (race.triInputs || {}).startDate || today()].sort()[1], out = [];
+    const bRaces = read('events', []).filter(e => e && e.id !== race.id && e.date && e.date !== race.date && String(e.priority || 'A').toUpperCase() === 'B').map(e => e.date);
+    const lifts = Math.max(0, parseInt((race.triInputs || {}).strengthPerWeek, 10) || 0); let liftNo = 0;
+    built.weeks.forEach(k => {
+      const share = k.hardMinutes ? k.moderateMinutes / k.hardMinutes : 1, phase = k.raceWeek ? 'Race Week' : PHASE[k.phase];
+      const base = (day, n) => ({ id: `steady-${race.id}-${addDays(k.start, DAYS.indexOf(day))}-${n}`, date: addDays(k.start, DAYS.indexOf(day)), raceId: race.id, planId: 'steady-' + race.id, source: 'onboarding_v2', planEngine: ENGINE, rulesVersion: built.rulesVersion, phase, weekNumber: k.week });
+      k.sessions.filter(s => s.type !== 'race').forEach(s => {
+        const e = base(s.day, s.sport + '-' + s.type), gap = Math.min(...bRaces.map(d => Math.abs(Date.parse(d) - Date.parse(e.date)) / 86400000));
+        if (gap === 0) return; // the race is the session that day
+        if (gap <= 3) s = Object.assign({}, s, { min: Math.max(20, Math.round(Math.min(s.min, 90) * 0.6)), hard: 0, type: 'easy' });
+        const w = workout(s, share);
+        Object.assign(e, { type: SPORT[s.sport][1], discipline: s.sport, load: w.load, sessionName: w.name, duration: w.duration, templateWorkout: { name: w.name, duration: w.duration, steps: w.steps } });
+        if (gap <= 3) e.bRaceWindow = true;
+        if (w.test) { e.isThresholdTest = true; e.thresholdTestType = w.test; }
+        out.push(e);
+      });
+      // Strength goes on hard days so easy days stay easy.
+      const hard = s => s.sport !== 'swim' && (s.hard > 0 || s.type === 'test') && s.type !== 'long';
+      const liftDays = [...new Set(k.sessions.filter(s => hard(s) && s.sport === 'bike').concat(k.sessions.filter(hard)).map(s => s.day))].slice(0, k.raceWeek ? 0 : Math.min(lifts, k.strength));
+      liftDays.forEach(day => {
+        const e = base(day, 'strength'); if (bRaces.some(d => Math.abs(Date.parse(d) - Date.parse(e.date)) <= 3 * 86400000)) return;
+        const b = root._buildStrengthForPlan(++liftNo, PHASE[k.phase]);
+        out.push(Object.assign(e, { type: 'weightlifting', discipline: 'strength', load: 'moderate', sessionName: b.name, duration: b.duration, exercises: b.exercises }));
+      });
+    });
+    return out.filter(e => e.date >= from && e.date < race.date);
+  }
+
+  const raceEntry = race => ({ date: race.date, raceId: race.id, phase: 'Race', weekNumber: null, discipline: 'race', load: 'race', planEngine: ENGINE, sessionName: (race.name || 'Race') + ' - RACE DAY' });
+
+  // Replacement for both stores. Keeps history, and clears future sessions from this race and any it replaces.
+  function replacement(race, stores) {
+    const built = plan(race), sessions = entriesFor(race, built), now = today();
+    if (!sessions.length) throw new Error('No training sessions were generated. Check the race date and training days.');
+    const gone = new Set([race.id].concat(race.supersedes || []).map(String));
+    const keep = e => e && (e.date < now || !gone.has(String(e.raceId)));
+    const schedule = (stores.schedule || []).filter(keep), ids = new Set(schedule.map(e => e.id));
+    return { workoutSchedule: schedule.concat(sessions.filter(e => !ids.has(e.id))), trainingPlan: (stores.trainingPlan || []).filter(keep).concat([raceEntry(race)]) };
+  }
+
+  // ---- Preview ----
+  const hm = m => Math.floor(m / 60) + ':' + pad(Math.round(m % 60)), esc = v => String(v).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  function weekHtml(k) {
+    const share = k.hardMinutes ? k.moderateMinutes / k.hardMinutes : 1;
+    return '<div class="ob-v2-week-preview">' + DAYS.map(d => {
+      const list = k.sessions.filter(s => s.day === d);
+      const chips = list.map(s => s.type === 'race' ? '<div class="ob-v2-mini-wk ob-v2-mini-race">RACE DAY</div>' : (w => `<div class="ob-v2-mini-wk ob-v2-mini-${s.sport}">${esc(w.name)} · ${w.duration} min</div>`)(workout(s, share))).join('');
+      return `<div class="ob-v2-week-day-row"><div class="ob-v2-week-day-label">${d}</div><div class="ob-v2-week-day-workouts">${chips || '<div class="ob-v2-mini-wk ob-v2-mini-rest">Rest</div>'}</div></div>`;
+    }).join('') + '</div>';
+  }
+  function previewHtml(race) {
+    const p = plan(race), load = p.weeks.filter(k => k.kind === 'load'), top = load.reduce((a, k) => k.hours >= a.hours ? k : a, load[0]);
+    const row = ph => { const w = p.weeks.filter(k => k.phase === ph); if (!w.length) return ''; const h = w.filter(k => k.kind !== 'recovery' && !k.raceWeek).map(k => k.hours); const lo = Math.min(...h), hi = Math.max(...h);
+      return `<div class="ob-v2-week-day-row"><div class="ob-v2-week-day-label" style="min-width:104px">${PHASE[ph]}</div><div class="ob-v2-week-day-workouts">${w.length} week${w.length > 1 ? 's' : ''} · ${lo === hi ? lo : ph === 'taper' ? hi + ' down to ' + lo : lo + ' to ' + hi} hours a week</div></div>`; };
+    const s = p.athlete.scores, name = { swim: 'Swim', bike: 'Bike', run: 'Run' };
+    const flags = p.flags.map(f => f.code === 'DEFAULT_START' ? 'You skipped some training history, so we used a cautious starting point for: ' + f.msg.split(': ')[1] + '.' : f.msg);
+    return '<div class="ob-v2-section-label">Your plan at a glance</div><div class="ob-v2-week-preview">' + Object.keys(PHASE).map(row).join('') + '</div>' +
+      `<p class="ob-v2-subtitle">Biggest week: ${top.hours} hours. Longest ride: ${hm(Math.max(...p.weeks.map(k => k.longRide)))}. Longest run: ${hm(Math.max(...p.weeks.map(k => k.longRun)))}. About 80% of your training is easy, and every third or fourth week is lighter.</p>` +
+      `<p class="ob-v2-subtitle">Your level: ${esc(p.input.level)}. ` + ['swim', 'bike', 'run'].map(k => name[k] + ' ' + (s[k] == null ? 'not tested yet' : s[k] + '/99')).join(', ') + '.' + (p.weakSport ? ` ${name[p.weakSport.sport]} gets extra attention because it trails your other sports.` : '') + '</p>' +
+      flags.map(f => `<div class="ob-v2-callout ob-v2-callout--warning">${esc(f)}</div>`).join('') +
+      `<div class="ob-v2-section-label">Week 1 · ${p.weeks[0].hours} hours</div>` + weekHtml(p.weeks[0]) + `<div class="ob-v2-section-label">Biggest week · ${top.hours} hours</div>` + weekHtml(top);
+  }
+  function sampleSchedule(race) {
+    const k = plan(race).weeks.find(w => w.kind === 'load'), out = {};
+    DAYS.forEach(d => { out[d.toLowerCase()] = [...new Set(k.sessions.filter(s => s.day === d).map(s => s.sport))]; });
+    return out;
+  }
+
+  const api = { ENGINE, enabled, isTriathlon, handles, readAthlete, plan, workout, stepMin, entriesFor, raceEntry, replacement, previewHtml, sampleSchedule, today };
+  root.TriathlonPlan = api; if (typeof module !== 'undefined' && module.exports) module.exports = api;
+})(typeof window !== 'undefined' ? window : globalThis);

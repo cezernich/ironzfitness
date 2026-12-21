@@ -305,7 +305,7 @@ These are **population-level tendencies**, not prescriptions. They act as soft d
 
 ### 3a. Race-Based Plans
 
-> **Triathlon, approved 2026-12-21, not live yet:** `sources-of-truth/triathlon/TRIATHLON_METHOD.md` will replace the triathlon rules in this spec for phases (3a), hour ceilings (3c), session counts (4a-0, 4a), intensity by goal (4c), overall level (2d) and weakness bias (Appendix E) when the Rule Engine is connected. Until then, this spec describes what the live app does.
+> **Triathlon, approved 2026-12-21, live for admin accounts only:** `sources-of-truth/triathlon/TRIATHLON_METHOD.md` will replace the triathlon rules in this spec for phases (3a), hour ceilings (3c), session counts (4a-0, 4a), intensity by goal (4c), overall level (2d) and weakness bias (Appendix E) for everyone at rollout. Until then, this spec describes what all other accounts get.
 
 Calculate: `totalWeeks = Math.ceil((raceDate - today) / (7 * 86400000))`
 

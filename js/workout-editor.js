@@ -186,7 +186,7 @@ function openEditScheduledWorkout(id) {
   // If it has a discipline + load, convert steps to intervals
   if (w.discipline && w.load) {
     const session = (typeof getSessionTemplate === "function")
-      ? getSessionTemplate(w.discipline, w.load, w.weekNumber)
+      ? (w.templateWorkout || getSessionTemplate(w.discipline, w.load, w.weekNumber))
       : ((typeof SESSION_DESCRIPTIONS !== 'undefined' && SESSION_DESCRIPTIONS[w.discipline])
           ? SESSION_DESCRIPTIONS[w.discipline][w.load] : null);
     if (session && session.steps && !w.aiSession) {

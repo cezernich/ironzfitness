@@ -2204,6 +2204,18 @@ function _buildRacePlanReplacement(race, options = {}) {
   if (typeof window.isPlanFrozen === "function" && window.isPlanFrozen()) {
     throw new Error("Plan generation is paused while your coach manages your schedule.");
   }
+  // Races built with the triathlon engine never fall back to the older generator.
+  if (race.planEngine) {
+    if (!window.TriathlonPlan || !window.TriathlonPlan.handles(race)) throw new Error("The triathlon planner did not load. Reload the app and try again.");
+    const next = window.TriathlonPlan.replacement(race, {
+      schedule: JSON.parse(localStorage.getItem("workoutSchedule") || "[]"), trainingPlan: loadTrainingPlan(),
+    });
+    _validateGeneratedPlan(next.workoutSchedule.filter(e => e.planId === "steady-" + race.id));
+    if (options.persist === false) return next;
+    if (typeof DB === "undefined" || !DB.cachePlanBuild) throw new Error("Plan saving is unavailable. Reload the app and try again.");
+    DB.cachePlanBuild(next);
+    return next;
+  }
   const newEntries = generateTrainingPlan(race);
   _validateGeneratedPlan(newEntries);
 
@@ -3787,6 +3799,8 @@ function _bDiscName(disc) {
 function generateTrainingPlan(raceOrCalendar) {
   const calendar = raceOrCalendar && raceOrCalendar.aRace && Array.isArray(raceOrCalendar.bRaces) ? raceOrCalendar : null;
   const race = calendar ? calendar.aRace : raceOrCalendar;
+  // Triathlon-engine sessions live in workoutSchedule; this store only holds race day.
+  if (race && race.planEngine) return window.TriathlonPlan && window.TriathlonPlan.handles(race) ? [window.TriathlonPlan.raceEntry(race)] : [];
   const plan = _generateSingleRacePlan(race);
   if (calendar) calendar.bRaces.forEach(bRace => insertBRaceWindow(plan, bRace, race));
   const secondary = calendar ? calendar.bRaces :
@@ -6031,6 +6045,14 @@ function _saveEditedRace(raceId) {
   race.unavailableDays = unavailDays.length > 0 ? unavailDays : undefined;
 
   saveEvents(events);
+
+  if (race.planEngine) {
+    if (!_regeneratePlanForRace(race)) return;
+    document.getElementById("edit-race-overlay")?.remove();
+    if (typeof renderTrainingInputs === "function") renderTrainingInputs();
+    if (typeof renderCalendar === "function") renderCalendar();
+    return;
+  }
 
   // Regenerate training plan for this race
   const newEntries = typeof generateTrainingPlan === "function" ? generateTrainingPlan(race) : [];

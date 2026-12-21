@@ -1,12 +1,14 @@
 # IronZ triathlon method, v1.0.0
 
-**Status: approved by the owner on 2026-12-21. Not connected to the live app yet.** Until it is, the live app builds triathlon plans from `js/planner.js` and the master spec.
+**Status: approved by the owner on 2026-12-21. Connected for admin accounts only.** Everyone else still gets triathlon plans from `js/planner.js` and the master spec. It must not open to other users until time off, injury and illness changes are built.
 
 - **Numbers** live only in `triathlon-rules.json` in this folder. This document explains them. If the two disagree, the JSON wins and this document has a bug.
 - **Logic** is `js/triathlon-engine.js`: pure functions, no storage, network, clock or AI. It is the planned triathlon arc and weekly-volume stage of the Rule Engine (`js/plan-generator.js`), not a separate product path.
-- **Checks** are in `tests/triathlon-engine.test.js`.
+- **Connection** is `js/triathlon-plan.js`: reads the athlete, builds workouts and calendar sessions, and decides who can use it. A race built this way is stamped `planEngine: "steady"`.
+- **Browser copy:** after changing the JSON, run `node scripts/build-triathlon-rules.js`. A test fails if you forget.
+- **Checks** are in `tests/triathlon-engine.test.js` and `tests/triathlon-plan.test.js`.
 - **Versions:** each plan records the rules version that built it. Changing a number means a new version and a reviewed PR.
-- **Existing plans are not updated.** When this is connected, it applies to new plans only.
+- **Existing plans are not updated.** Only races created after this was connected are stamped. A new A-race plan replaces the future sessions of the A race it takes over from; past sessions stay.
 
 ## How a plan gets built
 
@@ -137,6 +139,14 @@ Extra time comes evenly from the other two sports. The bike keeps at least 42% o
 
 If week 1 is not completed, the plan should restart from what was actually done (not built yet).
 
+## Choosing days
+
+- The athlete picks at least 4 training days, a long run day and a long ride day. One full rest day is always kept.
+- Hard rides and hard runs are never on the same or neighbouring days. If the chosen days make that impossible, the hard run becomes easy and the athlete is told.
+- One session per sport per day (brick runs aside) and at most 3 sessions a day. Easy sessions that don't fit are left out and the athlete is told.
+- Strength goes on hard days.
+- Around a B race: 3 easy, shorter days each side, no strength, and no session on race day.
+
 ## Short notice
 
 - Under the recommended length: a shortened plan with a warning. This always covers races under 12 weeks away.
@@ -186,9 +196,9 @@ Heart rate line: 90% of threshold heart rate when known, otherwise 78% of max he
 - The master spec sizes phases as percentages of plan length. This uses fixed lengths.
 - Its triathlon session table differs from the rungs above.
 
-## Questions to add to Build Plan
+## Training history questions in Build Plan
 
-All can be skipped. Strava can prefill the first three.
+All can be skipped. The first four are built. Strava prefill and heart rate are not built yet.
 
 1. Weekly training hours over the last 4 weeks
 2. Longest ride in the last 2 months
@@ -200,8 +210,7 @@ Race, date, goal, birthday, gender, weight, swim 400/200, FTP, run times, days a
 
 ## Not built yet
 
-- Actual workouts inside each session, using the existing workout library
-- The athlete's chosen days and long days (the draft uses a standard week)
-- Injury, sleep, HRV and pain overrides; CTL; B races and Hyrox overlay
+- Richer workouts. Sessions now carry basic sets whose time and hard minutes match the plan.
+- Injury, sleep, HRV and pain overrides; CTL; Hyrox overlay
 - Weekly 80/20 report and the screens for the midweek check
 - Rescoring and rebuilding future weeks after each test

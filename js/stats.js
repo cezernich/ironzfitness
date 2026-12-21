@@ -1588,7 +1588,7 @@ function _extractWorkoutMinutes(w) {
   // Scheduled running session: look up by discipline + load (rotates by weekNumber if variants exist)
   if (w.discipline && w.load) {
     const s = (typeof getSessionTemplate === "function")
-      ? getSessionTemplate(w.discipline, w.load, w.weekNumber)
+      ? (w.templateWorkout || getSessionTemplate(w.discipline, w.load, w.weekNumber))
       : ((typeof SESSION_DESCRIPTIONS !== "undefined") ? (SESSION_DESCRIPTIONS[w.discipline] || {})[w.load] : null);
     if (s?.duration) return s.duration;
   }
