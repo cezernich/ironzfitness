@@ -266,7 +266,7 @@
     {
       id: "fun_social",
       label: "Fun / Social",
-      daniels_intensity: "Z1 default, user override",
+      daniels_intensity: "Z2 default, user override",
       primary_zone: "z1",
       purpose: "Enjoyment, autonomy, mental break from structure",
       default_duration_min: [30, 60],

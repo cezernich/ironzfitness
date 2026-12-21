@@ -208,7 +208,7 @@ The trip and B race numbers are proposed coaching values to check against real a
 
 ## Zones
 
-Six zones, with the same names in every sport. Each sport's zones come from one test: FTP for the bike, threshold pace for the run, and CSS for the swim. Run threshold pace comes from a threshold test, or from a 5K time (5K pace x 1.06).
+Six zones, with the same names in every sport. They are the zones for the whole app, not only triathlon plans: settings, calendar and workouts all read them from `triathlon-rules.json` through `js/ironz-zones.js`. Each sport's zones come from one test: FTP for the bike, threshold pace for the run, and CSS for the swim. Run threshold pace comes from a threshold test, or from a 5K time (5K pace x 1.06).
 
 | Zone | Name | Bike, % of FTP | Run, % of threshold pace* | Swim, % of CSS pace* | Heart rate, % of threshold HR (run / bike) |
 |---|---|---|---|---|---|

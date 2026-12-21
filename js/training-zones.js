@@ -27,13 +27,6 @@
     return `${m}:${String(s).padStart(2, "0")}/mi`;
   }
 
-  function _formatSecPerKm(sec) {
-    if (!Number.isFinite(sec) || sec <= 0) return null;
-    const m = Math.floor(sec / 60);
-    const s = Math.round(sec - m * 60);
-    return `${m}:${String(s).padStart(2, "0")}/km`;
-  }
-
   function _formatSwimPace(secPer100m) {
     if (!Number.isFinite(secPer100m) || secPer100m <= 0) return null;
     const m = Math.floor(secPer100m / 60);
@@ -41,108 +34,51 @@
     return `${m}:${String(s).padStart(2, "0")}/100m`;
   }
 
-  // Running zones from 5K time. The ratios are Daniels/VDOT-adjacent —
-  // §8b gives Chase's 19:40 5K → ~6:20/mi 5K pace with Z3=7:05–7:20/mi,
-  // which maps to roughly:
-  //   Z1 = 5K pace × 1.45–1.55   (recovery jog, +3:00/mi)
-  //   Z2 = 5K pace × 1.28–1.38   (easy aerobic, +1:40–2:10/mi)
-  //   Z3 = 5K pace × 1.10–1.15   (tempo / threshold)
-  //   Z4 = 5K pace × 1.00–1.04   (VO2max reps)
-  //   Z5 = 5K pace × 0.92–0.97   (speed / repetition)
-  // Returns { z1: {low, high, label}, z2: {...}, ... } in sec/mile.
+  // IronZ zones (js/ironz-zones.js): Z1 Recovery, Z2 Easy, Z3 Steady, Z4 Threshold, Z5 Hard, Z6 Max.
+  // Numbers come from triathlon-rules.json through TriathlonEngine.zones. Each zone gets a label plus
+  // its edges; lo is the slower edge for pace. Open-ended zones have a null edge.
+  function _ironz(sport, value, extra) {
+    const Z = global.IronZones, list = Z && Z.bands(sport, value);
+    if (!list) return null;
+    const out = Object.assign({}, extra);
+    list.forEach(b => { out["z" + b.zone] = { name: b.name, lo: b.lo, hi: b.hi, label: Z.text(sport, b) }; });
+    return out;
+  }
+
+  // Running zones from a 5K time: threshold pace is 5K pace x 1.06.
   function computeRunningZones(thresholds) {
     const fiveK = thresholds && (thresholds.running_5k || thresholds.running5k);
     if (!fiveK) return null;
     const raceSec = _parseTime(fiveK);
-    if (!raceSec) return null;
-    // 5K = 3.10686 miles → pace in sec/mi.
+    if (!raceSec || !global.IronZones) return null;
     const pace5k = raceSec / 3.10686;
-    const zone = (lowMult, highMult) => {
-      const low = pace5k * lowMult;
-      const high = pace5k * highMult;
-      return {
-        low_sec_per_mile: Math.round(low),
-        high_sec_per_mile: Math.round(high),
-        low_pace: _formatSecPerMile(low),
-        high_pace: _formatSecPerMile(high),
-        low_pace_km: _formatSecPerKm(low / 1.60934),
-        high_pace_km: _formatSecPerKm(high / 1.60934),
-        label: `${_formatSecPerMile(high)}–${_formatSecPerMile(low)}`,
-      };
-    };
-    return {
-      sport: "run",
-      fiveK: { pace_sec_per_mile: Math.round(pace5k), pace: _formatSecPerMile(pace5k), race_time_sec: raceSec },
-      z1: zone(1.45, 1.55),
-      z2: zone(1.28, 1.38),
-      z3: zone(1.10, 1.15),
-      z4: zone(1.00, 1.04),
-      z5: zone(0.92, 0.97),
-    };
+    return _ironz("running", global.IronZones.thresholdPaceFromRace(5000, raceSec),
+      { sport: "run", fiveK: { pace_sec_per_mile: Math.round(pace5k), pace: _formatSecPerMile(pace5k), race_time_sec: raceSec } });
   }
 
-  // Cycling zones from FTP (watts). Uses the widely-adopted Coggan zones:
-  //   Z1 < 55%, Z2 56–75%, Z3 76–90%, Z4 91–105%, Z5 106–120%, Z6/Z7 >120%.
+  // Cycling zones from FTP (watts). Standard power ranges, plus Z6 above 120%.
   function computeCyclingZones(thresholds) {
-    const ftp = thresholds && (thresholds.cycling_ftp || thresholds.bike_ftp || thresholds.ftp);
-    if (!ftp) return null;
-    const ftpW = Number(ftp);
-    if (!Number.isFinite(ftpW) || ftpW <= 0) return null;
-    const band = (lowPct, highPct) => ({
-      low_watts: Math.round(ftpW * lowPct),
-      high_watts: Math.round(ftpW * highPct),
-      label: `${Math.round(ftpW * lowPct)}–${Math.round(ftpW * highPct)}W`,
-      pct_label: `${Math.round(lowPct * 100)}–${Math.round(highPct * 100)}% FTP`,
-    });
-    return {
-      sport: "bike",
-      ftp: ftpW,
-      z1: band(0.00, 0.55),
-      z2: band(0.56, 0.75),
-      z3: band(0.76, 0.90),
-      z4: band(0.91, 1.05),
-      z5: band(1.06, 1.20),
-    };
+    const ftp = Number(thresholds && (thresholds.cycling_ftp || thresholds.bike_ftp || thresholds.ftp));
+    if (!Number.isFinite(ftp) || ftp <= 0) return null;
+    return _ironz("biking", ftp, { sport: "bike", ftp });
   }
 
-  // Swim zones from CSS pace (sec/100m). §8b:
-  //   Z1 = CSS + 15–20 sec/100m
-  //   Z2 = CSS + 5–10 sec/100m
-  //   Z3 = CSS pace
-  //   Z4 = CSS – 3–5 sec/100m
+  // Swim zones from CSS pace (sec/100m).
   function computeSwimZones(thresholds) {
     const css = thresholds && (thresholds.swim_css || thresholds.swimming_css || thresholds.css);
-    if (!css) return null;
-    const cssSec = _parseTime(css);
+    const cssSec = css ? _parseTime(css) : null;
     if (!cssSec) return null;
-    const zone = (lowOff, highOff) => {
-      const low = cssSec + lowOff;
-      const high = cssSec + highOff;
-      return {
-        low_sec_per_100m: Math.round(low),
-        high_sec_per_100m: Math.round(high),
-        low_pace: _formatSwimPace(low),
-        high_pace: _formatSwimPace(high),
-        label: `${_formatSwimPace(high)}–${_formatSwimPace(low)}`,
-      };
-    };
-    return {
-      sport: "swim",
-      css: { pace_sec_per_100m: cssSec, pace: _formatSwimPace(cssSec) },
-      z1: zone(15, 20),
-      z2: zone(5, 10),
-      z3: { low_sec_per_100m: cssSec, high_sec_per_100m: cssSec, low_pace: _formatSwimPace(cssSec), high_pace: _formatSwimPace(cssSec), label: _formatSwimPace(cssSec) },
-      z4: zone(-5, -3),
-    };
+    return _ironz("swimming", cssSec, { sport: "swim", css: { pace_sec_per_100m: cssSec, pace: _formatSwimPace(cssSec) } });
   }
 
   // RPE fallback descriptions when zones can't be computed (no threshold data).
   const RPE_LABELS = {
-    z1: "very easy — conversational, could talk for hours",
-    z2: "easy aerobic — comfortable, can hold conversation",
-    z3: "moderate — comfortably hard, short sentences only",
-    z4: "threshold — hard, 1–3 word answers only",
-    z5: "very hard — can't talk, near max effort",
+    z1: "recovery — very easy, could talk for hours",
+    z2: "easy — comfortable, full sentences",
+    z3: "steady — comfortably hard, short sentences only",
+    z4: "threshold — hard, a few words at a time",
+    z5: "hard — can't talk, very hard effort",
+    z6: "max — all-out sprint, 10 to 30 seconds",
   };
 
   function computeAllZones(thresholds) {

@@ -206,13 +206,13 @@
         },
       ],
       endurance: [
-        { id: "endurance_steady", name: "Steady endurance", description: "Continuous Z1-low Z2.", main_set: { type: "continuous", pace_source: "vdot.e_pace" } },
-        { id: "endurance_progression", name: "Progression endurance", description: "Start Z1, finish low Z2.", main_set: { type: "progression", start_pace: "vdot.e_pace_slow", end_pace: "vdot.e_pace_fast" } },
+        { id: "endurance_steady", name: "Steady endurance", description: "Continuous easy Z2.", main_set: { type: "continuous", pace_source: "vdot.e_pace" } },
+        { id: "endurance_progression", name: "Progression endurance", description: "Start easy Z2, finish low Z3.", main_set: { type: "progression", start_pace: "vdot.e_pace_slow", end_pace: "vdot.e_pace_fast" } },
         { id: "endurance_with_strides", name: "Endurance + strides", description: "Steady with 4-6 x 20s strides after 20 min.", main_set: { type: "base_plus_strides" } },
       ],
       easy_recovery: [
-        { id: "easy_flat", name: "Easy flat", description: "Single Z1 pace, flat route preferred.", main_set: { type: "continuous", pace_source: "vdot.e_pace_slow" } },
-        { id: "easy_trail", name: "Easy trail", description: "Z1 on soft surface if available.", main_set: { type: "continuous", pace_source: "vdot.e_pace_slow", terrain_preference: "trail" } },
+        { id: "easy_flat", name: "Easy flat", description: "Single easy Z2 pace, flat route preferred.", main_set: { type: "continuous", pace_source: "vdot.e_pace_slow" } },
+        { id: "easy_trail", name: "Easy trail", description: "Easy Z2 on soft surface if available.", main_set: { type: "continuous", pace_source: "vdot.e_pace_slow", terrain_preference: "trail" } },
       ],
       fun_social: [
         { id: "fun_free", name: "Run by feel", description: "No targets, user chooses." },

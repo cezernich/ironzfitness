@@ -1632,11 +1632,11 @@ function cpManualAddCardioRow(prefill) {
         <select id="cp-ceffort-${id}">
           <option value="RW"${_esel("RW")}>Rest / Walk</option>
           <option value="Z1"${_esel("Z1")}>Z1 Recovery</option>
-          <option value="Z2"${_esel("Z2")}>Z2 Aerobic</option>
-          <option value="Z3"${_esel("Z3")}>Z3 Tempo</option>
+          <option value="Z2"${_esel("Z2")}>Z2 Easy</option>
+          <option value="Z3"${_esel("Z3")}>Z3 Steady</option>
           <option value="Z4"${_esel("Z4")}>Z4 Threshold</option>
-          <option value="Z5"${_esel("Z5")}>Z5 VO2 Max</option>
-          <option value="Z6"${_esel("Z6")}>Z6 Sprint</option>
+          <option value="Z5"${_esel("Z5")}>Z5 Hard</option>
+          <option value="Z6"${_esel("Z6")}>Z6 Max</option>
         </select>
       </div>
     </div>
