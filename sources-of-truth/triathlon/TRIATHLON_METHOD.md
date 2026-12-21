@@ -1,0 +1,207 @@
+# IronZ triathlon method, v1.0.0
+
+**Status: approved by the owner on 2026-12-21. Not connected to the live app yet.** Until it is, the live app builds triathlon plans from `js/planner.js` and the master spec.
+
+- **Numbers** live only in `triathlon-rules.json` in this folder. This document explains them. If the two disagree, the JSON wins and this document has a bug.
+- **Logic** is `js/triathlon-engine.js`: pure functions, no storage, network, clock or AI. It is the planned triathlon arc and weekly-volume stage of the Rule Engine (`js/plan-generator.js`), not a separate product path.
+- **Checks** are in `tests/triathlon-engine.test.js`.
+- **Versions:** each plan records the rules version that built it. Changing a number means a new version and a reviewed PR.
+- **Existing plans are not updated.** When this is connected, it applies to new plans only.
+
+## How a plan gets built
+
+1. **Questionnaire** gives race, date, goal, age, gender, weight, test numbers, recent training and hours available. Test numbers become a score per sport, which sets level.
+2. **Plan length** comes from race and level (12 to 24 weeks). Anything earlier is maintenance.
+3. **Peak week** is set from race, level and goal, then limited by time available and current training.
+4. **Work backward** from the peak to a starting week at about 65% of it.
+5. **Recovery weeks** are placed, then phases, sessions, the 80/20 split and tests.
+6. **Checks** run on every week before the plan is shown.
+
+## Phases
+
+| Phase | Purpose | Length |
+|---|---|---|
+| Maintenance | Hold fitness, build toward the starting week | Whatever is left before the plan |
+| Build (early) | Aerobic volume, threshold and VO2 | First half of build |
+| Build (late) | Race-type intensity, brick runs start | Second half of build |
+| Peak | Heaviest weeks, race-specific work | Sprint and Olympic 3 weeks, 70.3 4, Ironman 7 |
+| Taper | Volume falls every week | 2 weeks, Ironman 3 |
+
+## Planning numbers
+
+**Plan length in weeks**
+
+| | Beginner | Intermediate | Advanced |
+|---|---|---|---|
+| Sprint | 14 | 12 | 12 |
+| Olympic | 16 | 14 | 14 |
+| 70.3 | 20 | 18 | 18 |
+| Ironman | 24 | 24 | 24 |
+
+**Peak week hours, swim + bike + run (finish / get faster / PR).** Strength is extra.
+
+| | Beginner | Intermediate | Advanced |
+|---|---|---|---|
+| Sprint | 4 / 5 / 6 | 5.5 / 6.5 / 8 | 7 / 8.5 / 10 |
+| Olympic | 6 / 7 / 8 | 7.5 / 9 / 10.5 | 9 / 11 / 13 |
+| 70.3 | 10 / 10.5 / 11 | 10.5 / 12 / 13 | 11.5 / 12.5 / 14* |
+| Ironman | 12.5 / 13 / 14 | 13 / 15 / 17 | 15 / 17 / 18* |
+
+*Rises to 15 (70.3) or 19 (Ironman) only for Advanced + PR athletes who say they have that many hours. 80/20's own top plans peak at 15.3 and 19.
+
+**Highest sessions per week, swim/bike/run.** Late build is one rung lower, early build two. Fewer sessions are used if they would average under 45 minutes.
+
+| | Finish | Get faster | PR |
+|---|---|---|---|
+| Beginner | 2/3/2 | 2/3/2 | 2/3/3 |
+| Intermediate | 2/3/3 | 3/3/3 | 3/4/3 |
+| Advanced | 3/3/3 | 3/4/4 | 4/4/4 |
+
+Always at least 3 rides a week, except race week. Race caps: Sprint 3/3/3, Olympic 3/4/3, 70.3 3/4/4, Ironman 4/4/4.
+
+**Long session caps in minutes (beginner / intermediate / advanced)**
+
+| | Long ride | Long run |
+|---|---|---|
+| Sprint | 75 / 90 / 120 | 45 / 60 / 75 |
+| Olympic | 120 / 150 / 180 | 75 / 90 / 100 |
+| 70.3 | See next table | 105 / 115 / 120 |
+| Ironman | See next table | 150 / 150 / 150 |
+
+**Longest ride for 70.3 and Ironman, based on tested bike power**
+
+| | Finish | Get faster | PR | Never below | Never above |
+|---|---|---|---|---|---|
+| 70.3 (share of estimated bike split) | 104% | 115% | 127% | 2:30 | 4:00 |
+| Ironman (share of estimated bike split) | 90% | 100% | 110% | 4:30 | 6:00 |
+
+- **Estimated split** comes from FTP per kg, the same test behind the bike score. Athletes are not asked to predict their time. Before the bike test, it is estimated from level.
+- **Age and gender are not applied here.** The score compares athletes with their peers; the split needs their real speed.
+- **Weekly hours still limit it.** In peak, the long ride can be up to 70% of ride time with 3 rides, or 65% with 4. The 10% growth rule also applies.
+- **Warning:** the athlete is told if the longest ride stays under 65% of the estimated split.
+- Sprint and Olympic use fixed caps, since training rides are longer than the race.
+- The ratios, limits and speed estimates are proposed values to check against real athletes.
+
+**How the hard 20% splits (moderate / high)**
+
+| | Early build | Late build | Peak and taper |
+|---|---|---|---|
+| Sprint | 50 / 50 | 35 / 65 | 25 / 75 |
+| Olympic | 50 / 50 | 45 / 55 | 40 / 60 |
+| 70.3 | 40 / 60 | 55 / 45 | 70 / 30 |
+| Ironman | 40 / 60 | 60 / 40 | 85 / 15 |
+
+The peak hours, long-session caps and splits are proposed coaching values, not numbers taken from the book.
+
+## Sport scores
+
+Each sport gets 1 to 99, adjusted for age and gender. **33 is the beginner/intermediate line and 67 is the intermediate/advanced line**, using the app's existing level tables. It is a score, not a percentile.
+
+| Sport | Measured by |
+|---|---|
+| Swim | 400 and 200 times: (400 time - 200 time) / 2 = pace per 100 |
+| Bike | FTP divided by weight in kg |
+| Run | 5K time |
+
+Overall score is 45% bike, 35% run, 20% swim, and sets the athlete's level (today the live app uses the best sport). Workouts within each sport follow that sport's own score. Without test numbers, level defaults to intermediate until week 1 tests are done.
+
+## Weak sport help
+
+Gap = average of the other two scores minus this one. Needs all three scores. Applies in build and peak.
+
+| Weakest sport | 20+ behind | 40+ behind |
+|---|---|---|
+| Swim | +1 swim | +2 swims in build, +1 in peak (max 5) |
+| Bike | +1 ride (max 4), more ride time | Same, with a larger time shift in build |
+| Run | More run time, no extra run | Same |
+
+Extra time comes evenly from the other two sports. The bike keeps at least 42% of weekly time. Runs are not added because each extra run carries more injury risk. Total hours do not rise.
+
+## Starting point
+
+| Input | If answered | If skipped |
+|---|---|---|
+| Recent weekly hours | Start at or near it | Half of peak hours, at least 3 |
+| Longest ride, last 2 months | Week 1 is at most 10% longer (or 10 min) | Table below |
+| Longest run, last 2 months | Week 1 is at most 10% longer (or 5 min) | Table below |
+| Hours available in biggest week | Caps the peak | No cap |
+
+**Default longest session in minutes, ride and run (beginner / intermediate / advanced)**
+
+| | Ride | Run |
+|---|---|---|
+| Sprint | 45 / 60 / 75 | 20 / 30 / 45 |
+| Olympic | 60 / 75 / 90 | 30 / 45 / 60 |
+| 70.3 | 75 / 100 / 120 | 40 / 60 / 75 |
+| Ironman | 90 / 120 / 150 | 45 / 70 / 90 |
+
+If week 1 is not completed, the plan should restart from what was actually done (not built yet).
+
+## Short notice
+
+- Under the recommended length: a shortened plan with a warning. This always covers races under 12 weeks away.
+- Under 6 weeks: no plan.
+
+## Fixed rules
+
+- 80% of weekly minutes easy; each sport between 75% and 85% in loading weeks. Strength is excluded.
+- Weekly hours rise no more than 10% from the last loading week.
+- Long rides and runs grow no more than 10% past the longest recent one (or 10 and 5 minutes when that is larger).
+- Peak is never more than 2.25x recent weekly hours.
+- Recovery week at least every 4th week, 35% less volume, a little intensity kept. Usually every 3rd week from age 50. Some blocks run 3 weeks so the peak lands correctly.
+- At most 2 hard bike/run days a week in early build, 3 in late build and peak. Never back to back, never a hard ride and hard run on the same day. Swims never count as a hard day, so a hard ride then a hard swim is fine.
+- At least one full rest day.
+- FTP, run threshold and CSS tests fall in recovery weeks, roughly every 6 to 8 weeks, never within 30 days of the race.
+- Brick runs come off the long ride in late build and peak. Their minutes count as run volume.
+- Race week has short openers only.
+
+## Deciding easy or hard
+
+| Sport | First choice | Fallback | Easy means at or below |
+|---|---|---|---|
+| Swim | Pace | Effort | 91% of CSS speed |
+| Bike | Power | Heart rate | 80% of FTP |
+| Run | Pace | Heart rate | 87% of threshold speed |
+
+Heart rate line: 90% of threshold heart rate when known, otherwise 78% of max heart rate. With neither, use effort (4 out of 10 or less).
+
+## Midweek check
+
+- **Input:** hard minutes completed so far.
+- **Rule:** the week has a hard-minute budget. Remaining hard work is trimmed to what is left. Under 10 minutes left becomes easy.
+- **Output:** the changed sessions, with the reason.
+- **Guardrail:** it only removes intensity. Missed hard work is never added back.
+
+## Design choices worth knowing
+
+| Original idea | v1 does | Why |
+|---|---|---|
+| Long run at most 30% of run volume | Cap by run count: 60% (2 runs), 50% (3 or 4), plus the minute cap | With 3 runs, the longest is always at least a third |
+| Test every 6 weeks | Recovery weeks, 6 to 8 weeks apart | A 6-week clock collides with 4-week cycles |
+| General + race-specific blocks | Maintenance, build, peak, taper | One simple four-phase structure |
+
+## Where the live app differs today
+
+- The master spec uses 70/30 for Get Faster and PR in peak. This method replaces that for triathlon once connected.
+- The master spec sizes phases as percentages of plan length. This uses fixed lengths.
+- Its triathlon session table differs from the rungs above.
+
+## Questions to add to Build Plan
+
+All can be skipped. Strava can prefill the first three.
+
+1. Weekly training hours over the last 4 weeks
+2. Longest ride in the last 2 months
+3. Longest run in the last 2 months
+4. Hours available in the biggest week
+5. Max or threshold heart rate
+
+Race, date, goal, birthday, gender, weight, swim 400/200, FTP, run times, days and long days are already asked.
+
+## Not built yet
+
+- Actual workouts inside each session, using the existing workout library
+- The athlete's chosen days and long days (the draft uses a standard week)
+- Injury, sleep, HRV and pain overrides; CTL; B races and Hyrox overlay
+- Weekly 80/20 report and the screens for the midweek check
+- Rescoring and rebuilding future weeks after each test

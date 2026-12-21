@@ -1,0 +1,72 @@
+// Builds plans for every race x level x goal x background and checks the triathlon method's rules on each week.
+// All athletes are synthetic.
+const A = require('assert'), E = require('../js/triathlon-engine.js'), R = require('../sources-of-truth/triathlon/triathlon-rules.json');
+const O = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun']; let n = 0; const fails = {};
+const ck = (ok, rule, ctx) => { if (!ok) (fails[rule] = fails[rule] || []).push(ctx); };
+const start = '2027-01-04', D = 86400000;
+for (const raceType of ['sprint','olympic','halfIronman','ironman']) for (const level of ['beginner','intermediate','advanced']) for (const goal of ['finish','get_faster','pr'])
+for (const cur of [undefined,3,6,10,15]) for (const who of [null,'swim','bike','run']) for (const w of [8,12,17,24,36]) for (const age of [30,55]) for (const maxWeeklyHours of [undefined, 8, 20]) {
+  const raceDate = new Date(Date.parse(start) + ((w - 1) * 7 + 6) * D).toISOString().slice(0,10);
+  const inp = { raceType, level, goal, currentWeeklyHours: cur, raceDate, startDate: start, age, maxWeeklyHours };
+  if (who) inp.athlete = { age, sex: 'male', weightKg: 75, cssSecPer100: who === 'swim' ? 170 : 95, ftp: who === 'bike' ? 120 : 290, run5kSec: who === 'run' ? 2300 : 1200 };
+  const P = E.generate(inp, R), c = JSON.stringify(inp); n++;
+  A.deepStrictEqual(P, E.generate(inp, R));
+  ck(P.weeks.length === w, 'covers every week', c);
+  ck(P.planWeeks <= 24 && (P.planWeeks >= 12 || P.flags.some(f => f.code === 'SHORT_NOTICE')), 'plan 12-24 weeks', c);
+  ck(P.peakHours <= Math.max(P.input.currentWeeklyHours, P.weeks.slice(0, P.maintenanceWeeks).reduce((a, k) => Math.max(a, k.hours), 0)) * 2.27 + 0.1, 'peak <= 2.25x current', c);
+  let prev = null, run = 0, prevRun = null;
+  const bst = { r: P.input.recentLongRun, b: P.input.recentLongRide };
+  P.weeks.forEach((k, i) => {
+    if (!k.raceWeek) ck(k.counts.bike >= 3, 'at least 3 rides', c + ' wk' + k.week);
+    if (k.kind === 'load') {
+      ck(k.longRun <= Math.max(bst.r * 1.1, bst.r + 5) + 1 && k.longRide <= Math.max(bst.b * 1.1, bst.b + 10) + 1, 'long sessions grow <=10%', c + ' wk' + k.week);
+      if (P.ride) ck(k.longRide <= P.ride.target + 1, 'ride within split target', c + ' wk' + k.week);
+      bst.r = Math.max(bst.r, k.longRun); bst.b = Math.max(bst.b, k.longRide);
+      for (const sp of ['bike', 'run']) { const L = k.sessions.find(z => z.sport === sp && z.type === 'long').min; ck(k.sessions.every(z => z.sport !== sp || z.min <= L + 1), 'long session is the longest', c + ' wk' + k.week + sp); }
+    }
+    const x = `${c} wk${k.week}`;
+    if (k.kind === 'load') {
+      if (prev) ck(k.hours <= prev * 1.10 + 0.16, 'hours up <=10%', x + ` ${prev}->${k.hours}`);
+      if (prevRun) ck(k.longRun <= prevRun * 1.2 + 10, 'long run jump', x + ` ${prevRun}->${k.longRun}`);
+      prevRun = k.longRun;
+      prev = k.hours; run++; ck(run <= 3, 'max 3 load weeks in a row', x);
+      ck(k.low.total >= 0.785 && k.low.total <= 0.86, 'total low ~80%', x + ' ' + k.low.total.toFixed(2));
+      for (const s of ['swim','bike','run']) ck(k.low[s] >= 0.745 && k.low[s] <= 0.86, 'sport low 75-85%', x + ` ${s} ${k.low[s].toFixed(2)}`);
+    } else run = 0;
+    if (k.kind === 'recovery' && prev) ck(k.hours <= prev * 0.71 && k.hours >= prev * 0.59, 'recovery -30 to -40%', x + ` ${prev}->${k.hours}`);
+    if (!k.raceWeek) {
+    const hd = O.map(d => k.sessions.filter(s => s.day === d && s.sport !== 'swim' && s.hard > 0));
+    ck(hd.filter(h => h.length).length <= R.intensity.maxHardDays[k.stage], 'hard day cap', x);
+    hd.forEach((h, d) => { ck(h.length < 2, 'no hard bike+run same day', x); ck(!(h.length && d < 6 && hd[d + 1].length), 'no back-to-back hard days', x); });
+    }
+    ck(O.some(d => !k.sessions.some(s => s.day === d)), 'one rest day', x);
+    if (k.raceWeek) { const r = k.sessions.find(s => s.type === 'race'); ck(r && k.sessions.every(s => s.min <= 60), 'race week is short', x); }
+    if (k.test) ck((Date.parse(raceDate) - Date.parse(k.start)) / D - 6 > 30, 'no test within 30 days', x);
+  });
+  const T = P.weeks.slice(-R.taperWeeks[raceType]); T.forEach((k, i) => i && ck(k.hours < T[i-1].hours, 'taper falls weekly', c));
+  const top = Math.max(...P.weeks.map(k => k.hours)); if (!P.flags.some(f => f.code === 'SHORT_NOTICE')) ck(P.weeks.filter(k => k.hours >= top * 0.9).length >= 2, 'peak held 2+ weeks', c);
+}
+for (let k = 4; k < 40; k++) for (const cy of [3,4]) A.strictEqual(E.layout(k, cy).length, k);
+const P = E.generate({ raceType:'ironman', level:'intermediate', goal:'pr', currentWeeklyHours:10, raceDate:'2027-09-12', startDate:'2027-01-04', age:30 }, R);
+const wk = P.weeks.find(k => k.stage === 'peak' && k.kind === 'load');
+const m = E.midweek(wk, [{ hard: wk.hardMinutes }], 'Wed'); A(m.sessions.every(s => s.hard === 0));
+A.strictEqual(E.midweek(wk, [{ hard: 0 }], 'Mon').changes.length, 0);
+A.strictEqual(E.lowCeiling('run', { maxHr: 190 }, R).bpm, 148); A.strictEqual(E.lowCeiling('bike', { maxHr: 190, ftp: 250 }, R).metric, 'power');
+const sc = (o) => E.scoreAthlete(Object.assign({ age: 30, sex: 'male' }, o), R);
+A.strictEqual(sc({ swim400Sec: 420, swim200Sec: 200 }).scores.swim, sc({ cssSecPer100: 110 }).scores.swim);
+A.strictEqual(sc({ ftp: 263, weightKg: 75.14 }).scores.bike, 67); A.strictEqual(sc({ run5kSec: 1920 }).scores.run, 33);
+A(sc({ run5kSec: 1500, age: 60 }).scores.run > sc({ run5kSec: 1500 }).scores.run); A(sc({ ftp: 250, weightKg: 65 }).scores.bike > sc({ ftp: 250, weightKg: 90 }).scores.bike);
+A.deepStrictEqual([E.weakSport({ swim: 10, bike: 99, run: 60 }, R).sport, E.weakSport({ swim: 10, bike: 99, run: 60 }, R).steps], ['swim', 2]);
+A.strictEqual(E.weakSport({ swim: 50, bike: 60, run: 55 }, R), null);
+const rt = (ftp, o) => E.rideTarget(Object.assign({ raceType: 'ironman', level: 'intermediate', goal: 'get_faster', athlete: ftp && { ftp, weightKg: 75, age: 30, sex: 'male' } }, o), R);
+A(rt(200).split > rt(300).split); A(rt(300, { goal: 'pr' }).target > rt(300, { goal: 'finish' }).target);
+A.deepStrictEqual(rt(260, { goalBikeMin: 200, goalFinishMin: 500 }), rt(260)); // self-reported times are ignored
+A.strictEqual(rt(260, { athlete: { ftp: 260, weightKg: 75, age: 62, sex: 'female' } }).split, rt(260).split); // same power, same speed
+A.strictEqual(rt(null, { level: 'beginner' }).basis, 'level, until the bike test'); A.strictEqual(rt(260, { raceType: 'sprint' }), null);
+for (const race of Object.keys(R.taperWeeks)) for (const g of ['finish', 'get_faster', 'pr']) { const h = R.peakHours[race]; A(h.beginner[g] < h.intermediate[g] && h.intermediate[g] < h.advanced[g]); }
+console.log(n + ' plans'); for (const [r, v] of Object.entries(fails)) console.log('FAIL', r, v.length, v[0], '|', v[v.length-1]);
+if (Object.keys(fails).length) process.exit(1); console.log('all rules hold');
+
+// Guard: stays unconnected until a deliberate PR changes this.
+const html = require('fs').readFileSync(require('path').join(__dirname, '../index.html'), 'utf8');
+A(!html.includes('triathlon-engine.js'), 'triathlon engine must not be loaded by the live app yet');
