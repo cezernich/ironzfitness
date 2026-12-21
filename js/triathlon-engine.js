@@ -155,7 +155,7 @@
     trace.push(`TRI-VOL-001 peak ${peak.toFixed(1)}h, start ${start.toFixed(1)}h, +${((g - 1) * 100).toFixed(1)}% per load week`);
 
     const topRung = Math.min(R.peakRung[level][goal], R.rungCapByRace[race]);
-    const T = trainingDays(input), plan = []; let li = 0, offRun = 0, actual = 0, last = m, lastTest = -99; const best = { bike: input.recentLongRide, run: input.recentLongRun }, G = R.longGrowth;
+    const T = trainingDays(input, R.trainingDays.default[level][goal] === 7, R.trainingDays.easyDayMaxMin), plan = []; let li = 0, offRun = 0, actual = 0, last = m, lastTest = -99; const best = { bike: input.recentLongRide, run: input.recentLongRun }, G = R.longGrowth;
     for (let w = 0; w < avail; w++) {
       const t = startMon + w * 7 * DAY, p = w - maint; let phase, stage, kind, hours, rung;
       if (p < 0) { phase = stage = 'maintenance'; kind = maintKinds[w]; hours = maintHours[w]; rung = Math.max(1, topRung - 2); }
@@ -176,7 +176,7 @@
       if (kind === 'recovery' && actual) hours = actual * (1 - R.recovery.volumeCut);
       if (kind === 'taper' && actual) hours = Math.min(peak, actual) * R.taperVolume[taper][p - nTrain];
       const longMax = { bike: Math.max(best.bike * (1 + G.pct), best.bike + G.minRide), run: Math.max(best.run * (1 + G.pct), best.run + G.minRun) };
-      const wk = week({ share: shareAt(w, maint + Math.ceil(buildLen / 2), input, race, R), cal: cal[w], T, rideCap: ride && ride.target, longMax, weak: R.weakSport.stages.includes(stage) ? weak : null, w, start: iso(t), phase, stage, kind, hours, rung, test, race, level, raceDow: (new Date(ms(input.raceDate)).getUTCDay() + 6) % 7, raceWeek: w === avail - 1 }, R);
+      const wk = week({ share: shareAt(w, maint + Math.ceil(buildLen / 2), input, race, R), cal: cal[w], T: kind === 'load' ? T : T.withRest, rideCap: ride && ride.target, longMax, weak: R.weakSport.stages.includes(stage) ? weak : null, w, start: iso(t), phase, stage, kind, hours, rung, test, race, level, raceDow: (new Date(ms(input.raceDate)).getUTCDay() + 6) % 7, raceWeek: w === avail - 1 }, R);
       plan.push(wk);
       if (kind === 'load') { actual = wk.builtMin / 60; best.bike = Math.max(best.bike, wk.longRide); best.run = Math.max(best.run, wk.longRun); }
       // After real time off, come back below where you left.
@@ -198,14 +198,16 @@
 
   const WEEK = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
-  // The athlete's training days. Always leaves one full rest day, and always includes the long days.
-  function trainingDays(input) {
+  // The athlete's training days, always including the long days. Seven days is only for athletes whose
+  // default is 7, and then one of them is `easyDay`. `withRest` is the same week with that day off.
+  function trainingDays(input, seven, easyMax) {
     const longRide = WEEK.includes(input.longRideDay) ? input.longRideDay : 'Sat';
     const longRun = WEEK.includes(input.longRunDay) && input.longRunDay !== longRide ? input.longRunDay : longRide === 'Sun' ? 'Sat' : 'Sun';
-    const picked = Array.isArray(input.days) && input.days.length ? input.days : WEEK.slice(1);
+    const picked = Array.isArray(input.days) && input.days.length ? input.days : seven ? WEEK : WEEK.slice(1);
     let days = WEEK.filter(d => picked.includes(d) || d === longRide || d === longRun);
-    if (days.length === 7) { const rest = ['Mon', 'Fri', 'Thu'].find(d => d !== longRide && d !== longRun); days = days.filter(d => d !== rest); }
-    return { days, longRide, longRun };
+    if (days.length < 7) { const T = { days, longRide, longRun }; T.withRest = T; return T; }
+    const easyDay = ['Mon', 'Fri', 'Thu'].find(d => d !== longRide && d !== longRun), withRest = { days: days.filter(d => d !== easyDay), longRide, longRun };
+    return seven ? { days, longRide, longRun, easyDay, easyMax, withRest } : Object.assign(withRest, { withRest });
   }
 
   // Put sessions on days. Never a hard ride and hard run on the same or neighbouring days.
@@ -229,20 +231,21 @@
     }); return c; };
     const longOf = { bike: T.longRide, run: T.longRun };
     const legal = days => { if (days.some((d, k) => d === longOf[q[k].sport])) return false; const h = fixedHard.concat(days.filter((d, k) => q[k].hard > 0 || q[k].type === 'test')); return h.every((a, x) => h.every((b, y) => x === y || near(a, b) > 1)); };
-    const pairs = q.length === 2 ? T.days.flatMap(a => T.days.map(b => [a, b])) : q.length === 1 ? T.days.map(a => [a]) : [[]];
+    const work = T.days.filter(d => d !== T.easyDay), pairs = q.length === 2 ? work.flatMap(a => work.map(b => [a, b])) : q.length === 1 ? work.map(a => [a]) : [[]];
     pairs.forEach(d => { if (!legal(d)) return; const c = cost(d); if (!best || c < best.c) best = { c, d }; });
     if (best) q.forEach((s, k) => at(s, best.d[k]));
     else { // Not enough spread-out days: keep the hard ride, make the run easy.
       notes.push('HARD_DAY_DROPPED');
       const run = q.find(s => s.sport === 'run'), ride = q.find(s => s.sport === 'bike');
       if (run) { run.hard = 0; run.type = 'easy'; delete run.test; }
-      if (ride) { const ok = T.days.filter(d => d !== T.longRide && fixedHard.every(h => near(h, d) > 1)); if (ok.length) at(ride, ok.sort((a, b) => longs.includes(a) - longs.includes(b))[0]); else { ride.hard = 0; ride.type = 'easy'; delete ride.test; } }
+      if (ride) { const ok = work.filter(d => d !== T.longRide && fixedHard.every(h => near(h, d) > 1)); if (ok.length) at(ride, ok.sort((a, b) => longs.includes(a) - longs.includes(b))[0]); else { ride.hard = 0; ride.type = 'easy'; delete ride.test; } }
     }
     const order = { css: 0, test: 0, easy: 1 };
     S.filter(s => !s.day).sort((a, b) => (order[a.type] - order[b.type]) || (a.sport === 'swim' ? 0 : 1) - (b.sport === 'swim' ? 0 : 1) || b.min - a.min).forEach(s => {
       let pick = null;
       T.days.forEach(d => {
         const here = on(d), main = here.filter(x => x.type !== 'brick');
+        if (d === T.easyDay && (here.length || s.sport === 'run' || s.hard || s.test || s.type !== 'easy' || s.min > T.easyMax)) return;
         let c = main.length >= 3 ? 200 : main.length >= 2 ? 60 : main.length * 5;
         if (here.some(x => x.sport === s.sport)) c += 200;
         c += T.days.filter(o => near(o, d) === 1 && on(o).some(x => x.sport === s.sport)).length * 4;

@@ -4,6 +4,14 @@ const A = require('assert'), E = require('../js/triathlon-engine.js'), R = requi
 const O = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun']; let n = 0; const fails = {};
 const ck = (ok, rule, ctx) => { if (!ok) (fails[rule] = fails[rule] || []).push(ctx); };
 const start = '2027-01-04', D = 86400000;
+// A full rest day, unless this athlete trains 7 days: then one day is a single short easy swim or ride.
+let sevens = 0;
+const restCheck = (k, level, goal, x) => {
+  if (O.some(d => !k.sessions.some(s => s.day === d))) return;
+  sevens++;
+  ck(k.kind === 'load' && !(level === 'beginner' || level === 'intermediate' && goal === 'finish'), 'full rest day kept', x);
+  ck(O.some(d => { const a = k.sessions.filter(s => s.day === d); return a.length === 1 && a[0].sport !== 'run' && a[0].type === 'easy' && !a[0].hard && a[0].min <= 60; }), 'seventh day is short and easy', x);
+};
 for (const raceType of ['sprint','olympic','halfIronman','ironman']) for (const level of ['beginner','intermediate','advanced']) for (const goal of ['finish','get_faster','pr'])
 for (const cur of [undefined,3,6,10,15]) for (const who of [null,'swim','bike','run']) for (const w of [8,12,17,24,36]) for (const age of [30,55]) for (const maxWeeklyHours of [undefined, 8, 20]) {
   const raceDate = new Date(Date.parse(start) + ((w - 1) * 7 + 6) * D).toISOString().slice(0,10);
@@ -39,7 +47,7 @@ ck(k.longRun <= 181, 'long run never over 3 hours', x);
     ck(hd.filter(h => h.length).length <= R.intensity.maxHardDays[k.stage], 'hard day cap', x);
     hd.forEach((h, d) => { ck(h.length < 2, 'no hard bike+run same day', x); ck(!(h.length && hd[(d + 1) % 7].length), 'no back-to-back hard days', x); });
     }
-    ck(O.some(d => !k.sessions.some(s => s.day === d)), 'one rest day', x);
+    restCheck(k, level, goal, x);
     if (k.raceWeek) { const r = k.sessions.find(s => s.type === 'race'); ck(r && k.sessions.every(s => s.min <= 60), 'race week is short', x); }
     if (k.test) ck((Date.parse(raceDate) - Date.parse(k.start)) / D - 6 > 30, 'no test within 30 days', x);
   });
@@ -56,7 +64,7 @@ for (const level of ['beginner','intermediate','advanced']) for (const raceType 
     P.weeks.forEach(k => { const x = `${level} ${raceType} run ${lr} ride ${lb} off ${off} wk${k.week}`;
       if (k.raceWeek) return;
       ck(k.sessions.every(s => days.includes(s.day)), 'only chosen days', x);
-      ck(O.some(d => !k.sessions.some(s => s.day === d)), 'one rest day', x);
+      restCheck(k, level, 'pr', x);
       ck(k.sessions.find(s => s.sport === 'bike' && s.type === 'long').day === lb && k.sessions.find(s => s.sport === 'run' && s.type === 'long').day === lr, 'long days honoured', x);
       const hd = O.map(d => k.sessions.filter(s => s.day === d && s.sport !== 'swim' && s.hard > 0));
       hd.forEach((h, d) => { ck(h.length < 2, 'no hard bike+run same day', x); ck(!(h.length && hd[(d + 1) % 7].length), 'no back-to-back hard days', x); });
@@ -114,7 +122,8 @@ for (const [end, f] of [['2027-02-07', 0.85], ['2027-02-11', 0.75], ['2027-02-14
   const before = P.weeks.filter(k => k.kind === 'load' && k.start < '2027-02-01').pop(), after = P.weeks.find(k => k.kind === 'load' && k.start > end);
   A(after.builtMin <= before.builtMin * f * 1.1 + 10, `comeback after ${end}: ${before.builtMin} -> ${after.builtMin}`);
 }
-console.log(bn + ' plans with trips');
+A(sevens > 1000, 'seven-day weeks are actually built');
+console.log(bn + ' plans with trips, ' + sevens + ' seven-day weeks');
 console.log(n + ' plans'); for (const [r, v] of Object.entries(fails)) console.log('FAIL', r, v.length, v[0], '|', v[v.length-1]);
 if (Object.keys(fails).length) process.exit(1); console.log('all rules hold');
 

@@ -1,4 +1,4 @@
-# IronZ triathlon method, v1.1.0
+# IronZ triathlon method, v1.2.0
 
 **Status: approved by the owner on 2026-12-21. Connected for admin accounts only.** Everyone else still gets triathlon plans from `js/planner.js` and the master spec. It must not open to other users until injury and illness changes are built.
 
@@ -148,7 +148,11 @@ If week 1 is not completed, the plan should restart from what was actually done 
 
 ## Choosing days
 
-- The athlete picks at least 4 training days, a long run day and a long ride day. One full rest day is always kept.
+- The athlete picks at least 4 training days, a long run day and a long ride day.
+- **Days a week suggested:** 7 for advanced athletes and for intermediate athletes with a get faster or PR goal. 6 for beginners and for intermediate athletes who want to finish. The athlete can change it.
+- **With 7 days, one day is protected.** It holds at most one easy swim or ride of 60 minutes or less, never a run, and may be left empty. Recovery, taper and race weeks still have a full rest day.
+- Everyone whose suggestion is 6 keeps a full rest day every week, even if they pick all 7.
+- More days spread the same sessions out. They don't add training hours.
 - Hard rides and hard runs are never on the same or neighbouring days. If the chosen days make that impossible, the hard run becomes easy and the athlete is told.
 - One session per sport per day (brick runs aside) and at most 3 sessions a day. Easy sessions that don't fit are left out and the athlete is told.
 - Strength goes on hard days.
@@ -197,7 +201,7 @@ The trip and B race numbers are proposed coaching values to check against real a
 - Peak is never more than 2.25x recent weekly hours.
 - Recovery week at least every 4th week, 35% less volume, a little intensity kept. Usually every 3rd week from age 50. Some blocks run 3 weeks so the peak lands correctly.
 - At most 2 hard bike/run days a week in early build, 3 in late build and peak. Never back to back, never a hard ride and hard run on the same day. Swims never count as a hard day, so a hard ride then a hard swim is fine.
-- At least one full rest day.
+- At least one full rest day, or one short easy day in loading weeks for athletes training 7 days.
 - FTP, run threshold and CSS tests fall in recovery weeks, roughly every 6 to 8 weeks, never within 30 days of the race.
 - Brick runs come off the long ride in late build and peak. Their minutes count as run volume.
 - Race week has short openers only.

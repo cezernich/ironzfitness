@@ -58,6 +58,11 @@ const E = plain(T.entriesFor(race, T.plan(race))), close = E.filter(e => Math.ab
 assert(close.every(e => e.date !== day(30) && e.load === 'easy' && e.discipline !== 'strength'), 'easy around a B race, nothing on the day');
 delete store.events;
 
+// Suggested days a week follow level and goal.
+{ const fit = { age: 36, sex: 'female', weightKg: 60, ftp: 260, cssSecPer100: 85, run5kSec: 1080 }, slow = { ...fit, ftp: 80, cssSecPer100: 190, run5kSec: 2600 };
+  const d = (athlete, goal) => T.defaultDays({ ...race, goal, triInputs: { athlete } });
+  assert.deepStrictEqual([d(fit, 'finish'), d(fit, 'pr'), d({ age: 36 }, 'finish'), d({ age: 36 }, 'get_faster'), d({ age: 36 }, 'pr'), d(slow, 'pr')], [7, 7, 6, 7, 7, 6]); }
+
 // Trips reach the calendar, and the preview says what the plan works around.
 for (const level of ['lighter', 'rest', 'off']) {
   const r = { ...race, triInputs: { bySport: { swim: 0.5, bike: 2, run: 2.5 }, strengthPerWeek: 2, timeOff: [{ name: 'Ski <trip>', start: day(14), end: day(20), level, sports: level === 'off' ? undefined : ['run', 'swim'] }] } };

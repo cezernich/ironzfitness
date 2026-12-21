@@ -153,6 +153,11 @@
       return `<div class="ob-v2-week-day-row"><div class="ob-v2-week-day-label">${d}</div><div class="ob-v2-week-day-workouts">${chips || '<div class="ob-v2-mini-wk ob-v2-mini-rest">Rest</div>'}</div></div>`;
     }).join('') + '</div>';
   }
+  // How many days a week to suggest: depends on the athlete's level and goal.
+  function defaultDays(race) {
+    const R = root.TRIATHLON_RULES, level = root.TriathlonEngine.scoreAthlete((race.triInputs || {}).athlete || readAthlete(), R).level;
+    return R.trainingDays.default[level][race.goal || 'get_faster'] || 6;
+  }
   const LEVEL = { lighter: ['Train less', 'About a third less than normal, with a little harder work.'], rest: ['Rest week', 'Short, easy sessions only. No long or hard workouts.'], off: ['Completely off', 'No training.'] };
   const nice = iso => new Date(iso + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
   function aroundHtml(race) {
@@ -179,6 +184,6 @@
     return out;
   }
 
-  const api = { ENGINE, enabled, isTriathlon, handles, readAthlete, plan, workout, stepMin, entriesFor, raceEntry, replacement, previewHtml, sampleSchedule, today, LEVEL, esc, nice };
+  const api = { ENGINE, enabled, isTriathlon, handles, readAthlete, plan, workout, stepMin, entriesFor, raceEntry, replacement, previewHtml, sampleSchedule, today, defaultDays, LEVEL, esc, nice };
   root.TriathlonPlan = api; if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
