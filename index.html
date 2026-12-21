@@ -4466,7 +4466,17 @@
              Shared between onboarding fork and standalone Build Plan.
              ═══════════════════════════════════════════════════════════ -->
 
-        <!-- bp-1: Sport Selection -->
+        <!-- bp-0: Race or no race. Every later question depends on this answer. -->
+        <div class="ob-v2-screen" id="bp-v2-0">
+          <button type="button" class="ob-v2-back" onclick="OnboardingV2._bpBack('bp-v2-0')">&larr; Back</button>
+          <h2 class="ob-v2-h2">Are you training for a race?</h2>
+          <div class="ob-v2-goal-cards">
+            <button type="button" class="ob-v2-goal-card" data-has-race="yes" onclick="OnboardingV2._chooseRace(true)"><span class="ob-v2-goal-text">Yes<span class="ob-v2-goal-desc" style="display:block">We'll build your plan back from race day.</span></span></button>
+            <button type="button" class="ob-v2-goal-card" data-has-race="no" onclick="OnboardingV2._chooseRace(false)"><span class="ob-v2-goal-text">No<span class="ob-v2-goal-desc" style="display:block">We'll build a weekly routine around what you like to do.</span></span></button>
+          </div>
+        </div>
+
+        <!-- bp-1: Sport Selection (no race) -->
         <div class="ob-v2-screen" id="bp-v2-1">
           <button type="button" class="ob-v2-back" onclick="OnboardingV2._bpBack('bp-v2-1')">&larr; Back</button>
           <h2 class="ob-v2-h2">What do you want to train?</h2>
@@ -4487,34 +4497,22 @@
           </div>
           <div class="ob-v2-callout ob-v2-callout--info" id="bp-v2-tri-note" style="display:none">Triathlon includes Swimming, Cycling, and Running. We'll program all three.</div>
           <div id="bp-v2-equipment-section" style="display:none">
-            <div class="ob-v2-section-label">Gym Access</div>
+            <div class="ob-v2-section-label">Where do you lift?</div>
             <div class="ob-v2-chips">
-              <button type="button" class="ob-v2-chip is-selected" data-gym="full" onclick="OnboardingV2._selectGym(this)">Full Gym</button>
-              <button type="button" class="ob-v2-chip" data-gym="home" onclick="OnboardingV2._selectGym(this)">Home Gym</button>
-              <button type="button" class="ob-v2-chip" data-gym="minimal" onclick="OnboardingV2._selectGym(this)">Minimal</button>
-              <button type="button" class="ob-v2-chip" data-gym="bodyweight" onclick="OnboardingV2._selectGym(this)">Bodyweight Only</button>
+              <button type="button" class="ob-v2-chip is-selected" data-gym="full" onclick="OnboardingV2._selectGym(this)">Gym or home weights</button>
+              <button type="button" class="ob-v2-chip" data-gym="bodyweight" onclick="OnboardingV2._selectGym(this)">Bodyweight only</button>
             </div>
           </div>
+          <p id="bp-v2-sports-error" class="ob-v2-callout ob-v2-callout--warning" role="alert" hidden>Pick at least one to continue.</p>
           <button type="button" class="ob-v2-btn-primary" onclick="OnboardingV2._saveSportsAndContinue()">Continue</button>
-        </div>
-
-        <!-- bp-2: Goals -->
-        <div class="ob-v2-screen" id="bp-v2-2">
-          <button type="button" class="ob-v2-back" onclick="OnboardingV2.goTo('bp-v2-1')">&larr; Back</button>
-          <h2 class="ob-v2-h2">What are your goals?</h2>
-          <p class="ob-v2-subtitle" id="bp-v2-goal-subtitle">Select all that apply.</p>
-          <div class="ob-v2-goal-cards" id="bp-v2-goal-cards"></div>
-          <button type="button" class="ob-v2-btn-primary" onclick="OnboardingV2._saveGoalsAndContinue()">Continue</button>
         </div>
 
         <!-- bp-3-race: Race Details -->
         <div class="ob-v2-screen" id="bp-v2-3-race">
-          <button type="button" class="ob-v2-back" onclick="OnboardingV2.goTo('bp-v2-2')">&larr; Back</button>
+          <button type="button" class="ob-v2-back" onclick="OnboardingV2.goTo('bp-v2-0')">&larr; Back</button>
           <h2 class="ob-v2-h2">Your Race</h2>
-          <p class="ob-v2-subtitle">Tell us about your upcoming race.</p>
-          <div class="ob-v2-race-entry">
-            <div class="ob-v2-form-group"><label for="bp-v2-race-name">Race name</label><input type="text" id="bp-v2-race-name" placeholder="Ironman 70.3 Austin" /></div>
-            <div class="ob-v2-form-group"><label for="bp-v2-race-category">Race Category</label>
+                    <div class="ob-v2-race-entry">
+            <div class="ob-v2-form-group"><label for="bp-v2-race-category">Sport</label>
               <select id="bp-v2-race-category" onchange="OnboardingV2._updateRaceTypes()">
                 <option value="">Select category...</option>
                 <option value="triathlon" selected>Triathlon</option>
@@ -4522,10 +4520,9 @@
                 <option value="cycling">Cycling</option>
                 <option value="swimming">Swimming</option>
                 <option value="hyrox">Hyrox</option>
-                <option value="other">Other</option>
               </select>
             </div>
-            <div class="ob-v2-form-group"><label for="bp-v2-race-type">Race Distance</label>
+            <div class="ob-v2-form-group"><label for="bp-v2-race-type">Distance</label>
               <select id="bp-v2-race-type" onchange="OnboardingV2._updateWeeksCallout()">
                 <option value="sprint">Sprint Triathlon</option>
                 <option value="olympic">Olympic Triathlon</option>
@@ -4534,7 +4531,8 @@
               </select>
             </div>
             <div class="ob-v2-form-group"><label for="bp-v2-race-date">Race Date</label><input type="date" id="bp-v2-race-date" onchange="OnboardingV2._updateWeeksCallout()" oninput="OnboardingV2._updateWeeksCallout()" /></div>
-            <div class="ob-v2-form-group"><label>Goal</label>
+            <div class="ob-v2-form-group"><label for="bp-v2-race-name">Race name (optional)</label><input type="text" id="bp-v2-race-name" placeholder="Ironman 70.3 Austin" /></div>
+            <div class="ob-v2-form-group" id="bp-v2-race-goal-group"><label>Goal</label>
               <div class="ob-v2-race-goals">
                 <button type="button" class="ob-v2-race-goal is-selected" data-race-goal="finish" onclick="OnboardingV2._selectRaceGoal(this)">
                   <span class="ob-v2-race-goal-title">Finish</span>
@@ -4554,48 +4552,40 @@
                  an existing A race. You can only have one A race at a time;
                  choosing A here demotes the existing one to B. -->
             <div class="ob-v2-form-group" id="bp-v2-race-priority-group" style="display:none">
-              <label>Race Priority</label>
+              <label>What is this race?</label>
               <p class="ob-v2-notif-hint" id="bp-v2-race-priority-hint" style="margin-top:-4px;margin-bottom:8px"></p>
               <div class="ob-v2-chips">
-                <button type="button" class="ob-v2-chip is-selected" data-race-priority="B" onclick="OnboardingV2._selectRacePriority(this)">B Race</button>
-                <button type="button" class="ob-v2-chip" data-race-priority="A" onclick="OnboardingV2._selectRacePriority(this)">A Race</button>
+                <button type="button" class="ob-v2-chip" data-race-priority="A" onclick="OnboardingV2._selectRacePriority(this)">My main race</button>
+                <button type="button" class="ob-v2-chip" data-race-priority="B" onclick="OnboardingV2._selectRacePriority(this)">A tune-up race</button>
               </div>
             </div>
           </div>
           <div class="ob-v2-callout ob-v2-callout--info" id="bp-v2-weeks-callout"><span id="bp-v2-weeks-text">Pick a race date to see your timeline.</span></div>
-          <div id="bp-v2-gap-fill-section" style="display:none">
-            <div class="ob-v2-section-label">You have extra time before your plan starts</div>
-            <p class="ob-v2-subtitle">How do you want to use the lead-in?</p>
-            <div class="ob-v2-phase-cards">
-              <button type="button" class="ob-v2-phase-card is-selected" data-leadin-phase="structured" onclick="OnboardingV2._selectLeadInPhase(this)">
-                <div class="ob-v2-phase-name">Structured Lead-In</div>
-                <div class="ob-v2-phase-desc">We'll build a mini training block: aerobic base, strength, and easy volume to prep you for race training.</div>
-              </button>
-              <button type="button" class="ob-v2-phase-card" data-leadin-phase="speed" onclick="OnboardingV2._selectLeadInPhase(this)">
-                <div class="ob-v2-phase-name">Get Faster First</div>
-                <div class="ob-v2-phase-desc">Focus on speed, intervals, and intensity. Build turnover and power before volume ramps up.</div>
-              </button>
-              <button type="button" class="ob-v2-phase-card" data-leadin-phase="loose" onclick="OnboardingV2._selectLeadInPhase(this)">
-                <div class="ob-v2-phase-name">Stay Loose</div>
-                <div class="ob-v2-phase-desc">Train freestyle at your own pace until your structured plan begins.</div>
-              </button>
+          <div id="bp-v2-race-strength">
+            <div class="ob-v2-section-label">Strength sessions a week</div>
+            <div class="ob-v2-chips">
+              <button type="button" class="ob-v2-chip" data-race-strength="0" onclick="OnboardingV2._selectRaceStrength(this)">None</button>
+              <button type="button" class="ob-v2-chip" data-race-strength="1" onclick="OnboardingV2._selectRaceStrength(this)">1</button>
+              <button type="button" class="ob-v2-chip" data-race-strength="2" onclick="OnboardingV2._selectRaceStrength(this)">2</button>
+              <button type="button" class="ob-v2-chip" data-race-strength="3" onclick="OnboardingV2._selectRaceStrength(this)">3</button>
             </div>
-            <div class="ob-v2-section-label">How often during lead-in?</div>
-            <div class="ob-v2-counter-row">
-              <button type="button" class="ob-v2-counter-btn" onclick="OnboardingV2._adjustLeadIn(-1)">&minus;</button>
-              <span class="ob-v2-counter-value" id="bp-v2-leadin-count">4</span>
-              <button type="button" class="ob-v2-counter-btn" onclick="OnboardingV2._adjustLeadIn(1)">+</button>
+            <div id="bp-v2-race-gym">
+              <div class="ob-v2-section-label">Where do you lift?</div>
+              <div class="ob-v2-chips">
+                <button type="button" class="ob-v2-chip" data-gym="full" onclick="OnboardingV2._selectGym(this)">Gym or home weights</button>
+                <button type="button" class="ob-v2-chip" data-gym="bodyweight" onclick="OnboardingV2._selectGym(this)">Bodyweight only</button>
+              </div>
             </div>
-            <p class="ob-v2-notif-hint ob-v2-center">days per week</p>
           </div>
+          <p id="bp-v2-race-error" class="ob-v2-callout ob-v2-callout--warning" role="alert" hidden></p>
           <button type="button" class="ob-v2-btn-primary" onclick="OnboardingV2._saveRaceAndContinue()">Continue</button>
         </div>
 
         <!-- bp-3-norace: No-Race Plan Details -->
         <div class="ob-v2-screen" id="bp-v2-3-norace">
-          <button type="button" class="ob-v2-back" onclick="OnboardingV2.goTo('bp-v2-2')">&larr; Back</button>
+          <button type="button" class="ob-v2-back" onclick="OnboardingV2.goTo('bp-v2-1')">&larr; Back</button>
           <h2 class="ob-v2-h2">Plan Details</h2>
-          <p class="ob-v2-subtitle">We'll build your plan around the goals you selected.</p>
+          <p class="ob-v2-subtitle">How long, how often, and how much time you have.</p>
           <div class="ob-v2-section-label">Block length</div>
           <div class="ob-v2-chips">
             <button type="button" class="ob-v2-chip" data-duration="4" onclick="OnboardingV2._selectPlanOption(this,'duration')">4 weeks</button>
@@ -4648,6 +4638,11 @@
           </div>
           <p class="ob-v2-notif-hint ob-v2-center">days per week</p>
           <div id="bp-v2-strength-rest" style="display:none">
+            <div id="bp-v2-strength-role-section">
+              <div class="ob-v2-section-label">What is strength for?</div>
+              <div class="ob-v2-goal-cards" id="bp-v2-strength-roles"></div>
+              <p class="ob-v2-goal-error" id="bp-v2-role-error" style="display:none">Pick one to continue.</p>
+            </div>
             <div class="ob-v2-section-label">Weekly Split</div>
             <div class="ob-v2-chips" id="bp-v2-split-chips">
               <button type="button" class="ob-v2-chip is-selected" data-split="ppl" onclick="OnboardingV2._selectSplit(this)">Push / Pull / Legs</button>
@@ -4661,6 +4656,7 @@
               <p class="ob-v2-notif-hint" style="margin-top:-4px">Tap a day to customize its focus.</p>
               <div id="bp-v2-custom-day-list"></div>
             </div>
+            <div id="bp-v2-strength-length-section">
             <div class="ob-v2-section-label">Session length</div>
             <div class="ob-v2-chips">
               <button type="button" class="ob-v2-chip" data-str-length="30" onclick="OnboardingV2._selectStrLength(this)">30 min</button>
@@ -4668,6 +4664,7 @@
               <button type="button" class="ob-v2-chip" data-str-length="60" onclick="OnboardingV2._selectStrLength(this)">60 min</button>
               <button type="button" class="ob-v2-chip" data-str-length="75" onclick="OnboardingV2._selectStrLength(this)">75 min</button>
               <button type="button" class="ob-v2-chip" data-str-length="90" onclick="OnboardingV2._selectStrLength(this)">90 min</button>
+            </div>
             </div>
             <!-- Block length + start date, shown for strength-only users who
                  skip the generic bp-v2-3-norace screen. Hidden when any
@@ -4686,18 +4683,6 @@
                 <label for="bp-v2-str-duration-weeks">How many weeks?</label>
                 <input type="number" id="bp-v2-str-duration-weeks" min="1" max="52" placeholder="10" inputmode="numeric" oninput="OnboardingV2._setCustomDuration(this.value)" />
               </div>
-              <div class="ob-v2-section-label" style="margin-top:16px">Refresh workouts</div>
-              <div class="ob-v2-chips">
-                <button type="button" class="ob-v2-chip" data-str-refresh="1"  onclick="OnboardingV2._selectStrRefresh(this)">Every week</button>
-                <button type="button" class="ob-v2-chip" data-str-refresh="2"  onclick="OnboardingV2._selectStrRefresh(this)">Every 2 weeks</button>
-                <button type="button" class="ob-v2-chip is-selected" data-str-refresh="4"  onclick="OnboardingV2._selectStrRefresh(this)">Every 4 weeks</button>
-                <button type="button" class="ob-v2-chip" data-str-refresh="custom" onclick="OnboardingV2._selectStrRefresh(this)">Custom</button>
-              </div>
-              <p class="ob-v2-notif-hint ob-v2-notif-hint--sub">4 weeks recommended — long enough to progress, short enough to avoid staleness.</p>
-              <div class="ob-v2-form-group" id="bp-v2-str-refresh-custom" style="display:none;margin-top:8px">
-                <label for="bp-v2-str-refresh-weeks">How many weeks between refreshes?</label>
-                <input type="number" id="bp-v2-str-refresh-weeks" min="1" max="52" placeholder="3" inputmode="numeric" oninput="OnboardingV2._setCustomRefresh(this.value)" />
-              </div>
               <div class="ob-v2-form-group" style="margin-top:12px">
                 <label for="bp-v2-str-start-date">Start date</label>
                 <input type="date" id="bp-v2-str-start-date" onchange="OnboardingV2._setStartDate(this.value)" />
@@ -4712,6 +4697,7 @@
           <button type="button" class="ob-v2-back" onclick="OnboardingV2._bpBack('bp-v2-4b')">&larr; Back</button>
           <h2 class="ob-v2-h2">Long Days</h2>
           <p class="ob-v2-subtitle">Which day works best for your longer sessions? We'll anchor the rest of the week around these.</p>
+          <div id="bp-v2-longdays">
           <div id="bp-v2-longrun-block" style="display:none">
             <div class="ob-v2-section-label">Long Run</div>
             <div class="ob-v2-chips">
@@ -4736,6 +4722,7 @@
               <button type="button" class="ob-v2-chip" data-longride="sun" onclick="OnboardingV2._selectLongDay(this,'longRide')">Sun</button>
             </div>
           </div>
+          </div>
           <button type="button" class="ob-v2-btn-primary" onclick="OnboardingV2._saveLongDaysAndContinue()">Continue</button>
         </div>
 
@@ -4750,6 +4737,7 @@
           <div class="ob-v2-form-group"><label for="bp-v2-tri-ride">Longest ride in the last 2 months (hours)</label><input type="number" id="bp-v2-tri-ride" min="0" max="10" step="any" inputmode="decimal" placeholder="2.5" /></div>
           <div class="ob-v2-form-group"><label for="bp-v2-tri-run">Longest run in the last 2 months (minutes)</label><input type="number" id="bp-v2-tri-run" min="0" max="300" step="1" inputmode="numeric" placeholder="75" /></div>
           <div class="ob-v2-form-group"><label for="bp-v2-tri-max">Most hours you could train in your biggest week</label><input type="number" id="bp-v2-tri-max" min="0" max="40" step="0.5" inputmode="decimal" placeholder="No limit" /></div>
+          <div id="bp-v2-tri-longdays"></div>
           <div class="ob-v2-section-label">Days you can train</div>
           <p class="ob-v2-notif-hint" id="bp-v2-tri-days-hint"></p>
           <div class="ob-v2-chips">
@@ -4761,7 +4749,6 @@
               <button type="button" class="ob-v2-chip" data-triday="sat" onclick="OnboardingV2._toggleTriDay(this)">Sat</button>
               <button type="button" class="ob-v2-chip" data-triday="sun" onclick="OnboardingV2._toggleTriDay(this)">Sun</button>
           </div>
-          <p class="ob-v2-notif-hint">Your long days are always included, and your plan always keeps one full rest day.</p>
           <div class="ob-v2-section-label">Trips and time off</div>
           <p class="ob-v2-notif-hint">Your plan works around these. You can add more later from your race card.</p>
           <div id="bp-v2-tri-trips"></div>

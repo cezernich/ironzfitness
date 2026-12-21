@@ -2209,6 +2209,29 @@ function _regeneratePlanForRace(race, options = {}) {
   }
 }
 
+// Keep strength at what the athlete asked for. The generator and aligner add their own, so this
+// only removes extras. The weekly schedule is what the athlete last confirmed; older plans fall back to the saved count.
+function _capStrengthToAnswer(entries, race) {
+  const isStrength = v => /^(strength|weightlifting|bodyweight)/.test(String(v || ""));
+  const template = race && race.preferences && race.preferences.weeklyTemplate;
+  let cap = null;
+  if (template) cap = Object.values(template).reduce((n, slots) => n + (Array.isArray(slots) ? slots.filter(isStrength).length : 0), 0);
+  else {
+    try { const n = (JSON.parse(localStorage.getItem("strengthSetup") || "null") || {}).sessionsPerWeek; if (Number.isFinite(n)) cap = n; } catch {}
+  }
+  if (cap == null) return;
+  const used = {};
+  for (let i = 0; i < entries.length; i++) {
+    const e = entries[i];
+    if (!e || !isStrength(e.discipline)) continue;
+    const day = new Date(e.date + "T12:00:00"), monday = new Date(day);
+    monday.setDate(day.getDate() - (day.getDay() + 6) % 7);
+    const week = monday.toDateString();
+    used[week] = (used[week] || 0) + 1;
+    if (used[week] > cap) entries.splice(i--, 1);
+  }
+}
+
 function _buildRacePlanReplacement(race, options = {}) {
   if (!race || typeof generateTrainingPlan !== "function") throw new Error("Plan generation is unavailable.");
 
@@ -2340,6 +2363,7 @@ function _buildRacePlanReplacement(race, options = {}) {
     }
   }
 
+  _capStrengthToAnswer(newEntries, race);
   _materializePlanPrescriptions(newEntries);
   _validateGeneratedPlan(newEntries);
   const todayStr = new Date().toISOString().slice(0, 10);

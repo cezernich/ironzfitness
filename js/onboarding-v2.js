@@ -67,11 +67,10 @@
     // One of: injury_prevention | race_performance | hypertrophy | minimal
     strengthRole: null,
     raceEvents: [],
-    currentRace: { name: "", category: "triathlon", type: "ironman", date: "", goal: "finish", priority: "A", leadIn: null },
-    leadInCount: 4,
+    currentRace: { name: "", category: "triathlon", type: "ironman", date: "", goal: "", priority: "A" },
     planDetails: { duration: "12", sessionLength: "60", daysPerWeek: "5" },
     thresholds: {},
-    strengthSetup: { sessionsPerWeek: 3, split: "ppl", customMuscles: [], sessionLength: 45, refreshWeeks: 4, customRefreshWeeks: null },
+    strengthSetup: { sessionsPerWeek: 3, split: "ppl", customMuscles: [], sessionLength: 45 },
     // longRun / longRide start unset so _renderLongDayBlocks can pick
     // the right default based on the user's sport mix (triathletes get
     // Wed long run + Sat long ride; run-only athletes get Sat long run).
@@ -92,8 +91,8 @@
     "ob-v2-5b": { pct: 80,  label: "Notifications" },
     "ob-v2-6":  { pct: 92,  label: "Choose Path" },
     "ob-v2-manual-landing": { pct: 100, label: "Ready" },
-    "bp-v2-1":       { pct: 55, label: "Sports" },
-    "bp-v2-2":       { pct: 60, label: "Goals" },
+    "bp-v2-0":       { pct: 50, label: "Race" },
+    "bp-v2-1":       { pct: 58, label: "Training" },
     "bp-v2-3-race":  { pct: 65, label: "Race" },
     "bp-v2-3-norace":{ pct: 65, label: "Plan" },
     "bp-v2-4":       { pct: 72, label: "Thresholds" },
@@ -346,7 +345,7 @@
     // decided for them. Pre-selection logic is intentionally removed.
     _clearBuildPlanScreens();
     _openBuildPlanOverlay();
-    goTo("bp-v2-1");
+    goTo("bp-v2-0");
   }
 
   // Inspect localStorage.events for an upcoming A-priority race and,
@@ -408,6 +407,7 @@
     _state.mode = "buildplan";
     _resetBuildPlanState();
     _state._editingPlanId = planId || null;
+    _state._editing = true;
     // Pull everything back in from localStorage so the edit screen
     // has the same context the user had when they first built it.
     try {
@@ -466,7 +466,7 @@
         const t = _state.currentRace.triInputs, low = d => String(d || "").toLowerCase() || null;
         _state.longDays = { longRun: low(t.longRunDay), longRide: low(t.longRideDay) };
       }
-      goTo("bp-v2-4b"); _renderLongDayBlocks();
+      goTo("bp-v2-tri"); _renderTriScreen();
       return;
     }
     goTo("bp-v2-5");
@@ -602,14 +602,14 @@
     _state.trainingGoals = [];
     _state.strengthRole = null;
     _state.raceEvents = [];
-    _state.currentRace = { name: "", category: "triathlon", type: "ironman", date: "", goal: "finish", priority: "A", leadIn: null };
-    _state.leadInCount = 4;
+    _state.currentRace = { name: "", category: "triathlon", type: "ironman", date: "", goal: "", priority: "A" };
     _state.planDetails = { duration: "12", sessionLength: "60", daysPerWeek: "5", startDate: _nextMondayISO() };
     _state.thresholds = {};
-    _state.strengthSetup = { sessionsPerWeek: 3, split: "ppl", customMuscles: [], sessionLength: 45, refreshWeeks: 4, customRefreshWeeks: null };
+    _state.strengthSetup = { sessionsPerWeek: 3, split: "ppl", customMuscles: [], sessionLength: 45 };
     _state.longDays = { longRun: null, longRide: null };
     _state.schedule = { mon: [], tue: [], wed: [], thu: [], fri: [], sat: [], sun: [] };
     _state._editingPlanId = null;
+    _state._editing = false;
     _state.triInputs = null;
     // Reset the "user touched the schedule chips" flag so a fresh Build
     // Plan run starts clean. Flipped true by any chip add/remove/drag so
@@ -621,6 +621,8 @@
     // visit to bp-v2-6 (one-shot flag so the user's manual tweaks
     // aren't clobbered mid-flow).
     _state._strengthSyncedFromPlan = false;
+    _state._strengthCountTouched = false;
+    _state._splitTouched = false;
   }
 
   // Default start = the Monday on or after today (ISO yyyy-mm-dd).
@@ -665,6 +667,12 @@
     const defRide = ov.querySelector('[data-longride="sat"]');
     if (defRun)  defRun.classList.add("is-selected");
     if (defRide) defRide.classList.add("is-selected");
+    // Show the defaults that are really in effect, so nothing looks unanswered.
+    [["duration", _state.planDetails.duration], ["session-length", _state.planDetails.sessionLength], ["gym", _state.gymAccess], ["race-strength", "2"]].forEach(([attr, val]) =>
+      ov.querySelectorAll(`[data-${attr}="${val}"]`).forEach(el => el.classList.add("is-selected")));
+    const daysEl = document.getElementById("bp-v2-days-count");
+    if (daysEl) daysEl.textContent = String(_state.planDetails.daysPerWeek);
+    ["bp-v2-race-error", "bp-v2-sports-error"].forEach(id => { const el = document.getElementById(id); if (el) el.hidden = true; });
     // Reset strength counter display
     const strCount = document.getElementById("bp-v2-strength-count");
     if (strCount) strCount.textContent = String(_state.strengthSetup.sessionsPerWeek);
@@ -991,7 +999,7 @@
         _state.thresholds = _loadExistingThresholds();
         _clearBuildPlanScreens();
         _openBuildPlanOverlay();
-        goTo("bp-v2-1");
+        goTo("bp-v2-0");
       } else {
         goTo("ob-v2-manual-landing");
       }
@@ -1058,37 +1066,42 @@
   // BUILD PLAN SCREENS (bp-v2-*) — spec §4.2
 
   function _bpBack(currentScreen) {
-    if (currentScreen === "bp-v2-1") {
-      // Standalone path: dismiss the Build Plan modal entirely.
-      if (_state.mode === "buildplan") { _closeBuildPlanOverlay(); return; }
-      // Onboarding fork path: close the BP overlay and return to ob-6.
+    const strength = _state.selectedSports.includes("strength"), race = _state.trainingGoals.includes("race");
+    if (currentScreen === "bp-v2-0") {
       _closeBuildPlanOverlay();
-      goTo("ob-v2-6");
+      if (_state.mode !== "buildplan") goTo("ob-v2-6"); // came from onboarding
       return;
     }
-    if (currentScreen === "bp-v2-4") {
-      goTo(_state.trainingGoals.includes("race") ? "bp-v2-3-race" : "bp-v2-3-norace");
+    // Editing opens on the last question screen, so Back closes instead of walking into screens never shown.
+    if (_state._editing && ["bp-v2-tri", "bp-v2-5"].includes(currentScreen)) { _closeBuildPlanOverlay(); return; }
+    const back = {
+      "bp-v2-1": "bp-v2-0",
+      "bp-v2-4": race ? "bp-v2-3-race" : _strengthOnly() ? "bp-v2-1" : "bp-v2-3-norace",
+      "bp-v2-4b": "bp-v2-4",
+      "bp-v2-tri": "bp-v2-4",
+      "bp-v2-5": _shouldShowLongDays() ? "bp-v2-4b" : !race && strength ? "bp-v2-6" : "bp-v2-4",
+      "bp-v2-7": _triActive() ? "bp-v2-tri" : "bp-v2-5",
+    }[currentScreen];
+    if (!back) return;
+    goTo(back);
+    if (back === "bp-v2-4b") _renderLongDayBlocks();
+  }
+  function _strengthOnly() { const s = _state.selectedSports || []; return s.length > 0 && s.every(x => x === "strength"); }
+
+  // First question. The answer decides which questions follow.
+  function _chooseRace(yes) {
+    document.querySelectorAll("#bp-v2-0 [data-has-race]").forEach(el => el.classList.toggle("is-selected", (el.getAttribute("data-has-race") === "yes") === yes));
+    _state.trainingGoals = yes ? ["race"] : [];
+    _lsSet("trainingGoals", _state.trainingGoals);
+    _state._scheduleTouched = false;
+    if (yes) {
+      _placeBlock("bp-v2-race-strength", "bp-v2-3-race", "#bp-v2-race-error"); // editing may have moved it
+      goTo("bp-v2-3-race"); _applyRaceDateDefault(); _applyRacePrioritySection();
       return;
     }
-    if (currentScreen === "bp-v2-tri") { goTo("bp-v2-4b"); _renderLongDayBlocks(); return; }
-    if (currentScreen === "bp-v2-7") { goTo(_triActive() ? "bp-v2-tri" : "bp-v2-5"); return; }
-    if (currentScreen === "bp-v2-5") {
-      // When editing an existing plan we jump straight into bp-v2-5,
-      // so "Back" should dismiss the modal rather than walk backwards
-      // through screens the user never saw.
-      if (_state._editingPlanId) { _closeBuildPlanOverlay(); return; }
-      goTo(_shouldShowLongDays() ? "bp-v2-4b" : (_state.selectedSports.includes("strength") ? "bp-v2-6" : "bp-v2-4"));
-      return;
-    }
-    if (currentScreen === "bp-v2-4b") {
-      // Mirror of the forward routing into 4b: strength users came from
-      // the strength setup screen (bp-v2-6); everyone else came from the
-      // plan-details screen (bp-v2-4). Hardcoding bp-v2-6 here was a bug —
-      // non-strength athletes got dropped into "strength sessions per
-      // week" when they pressed Back.
-      goTo(_state.selectedSports.includes("strength") ? "bp-v2-6" : "bp-v2-4");
-      return;
-    }
+    _state.raceEvents = [];
+    _state.currentRace = { name: "", category: "", type: "", date: "", goal: "", priority: "A" };
+    goTo("bp-v2-1");
   }
 
   function _toggleSport(btn) {
@@ -1124,51 +1137,29 @@
     const strengthSelected = !!document.querySelector('#bp-v2-sport-grid [data-sport="strength"].is-selected');
     const equip = document.getElementById("bp-v2-equipment-section");
     if (equip) equip.style.display = strengthSelected ? "" : "none";
+    const err = document.getElementById("bp-v2-sports-error"); if (err) err.hidden = true;
   }
   function _selectGym(btn) {
     if (!btn) return;
-    document.querySelectorAll("#bp-v2-equipment-section [data-gym]").forEach(el => el.classList.remove("is-selected"));
-    btn.classList.add("is-selected");
     _state.gymAccess = btn.getAttribute("data-gym");
+    document.querySelectorAll("#bp-v2-overlay [data-gym]").forEach(el => el.classList.toggle("is-selected", el.getAttribute("data-gym") === _state.gymAccess));
   }
   function _saveSportsAndContinue() {
     const selected = Array.from(document.querySelectorAll("#bp-v2-sport-grid .is-selected"))
       .map(el => el.getAttribute("data-sport"));
     const sports = selected.filter(s => s !== "triathlon");
+    if (!sports.length) { const err = document.getElementById("bp-v2-sports-error"); if (err) err.hidden = false; return; }
+    if (String(sports) !== String(_state.selectedSports)) { _state.strengthRole = null; _state._strengthSyncedFromPlan = false; }
     _state.selectedSports = sports;
     _lsSet("selectedSports", sports);
-    _renderGoalCards();
-    goTo("bp-v2-2");
+    // Strength-only plans answer length and frequency on the strength screen.
+    if (_strengthOnly()) { _saveNoraceAndContinue(); return; }
+    goTo("bp-v2-3-norace");
   }
 
-  // Goal catalog — training intent only. Body-composition goals
-  // (bulk / cut / lose / build / maintain) used to live here too,
-  // which meant Build Plan silently rewrote the user's nutrition
-  // every plan cycle. Body comp now lives on profile.bodyCompGoal
-  // (Athlete Profile UI) — independent axis, single source of truth.
-  // Build Plan asks ONLY about training direction.
-  //
-  // §2.5.2: Endurance athletes (standalone endurance + hybrid) pick from
-  //   the endurance goal list.
-  // §2.5.1: Standalone-strength athletes pick from the strength-only list.
-  // §2.5.3: Hybrid athletes ALSO pick exactly one strength role below
-  //   the endurance goals. Strength role drives rep ranges, session
-  //   length, frequency, and exercise bias (see Phase 2 in _buildSessionForSport).
-
-  const _ENDURANCE_GOALS = [
-    { id: "race",      icon: "flag",     text: "Train for a Race" },
-    { id: "speed",     icon: "zap",      text: "Get Faster" },
-    { id: "endurance", icon: "activity", text: "Build Endurance" },
-    { id: "general",   icon: "target",   text: "General Fitness" },
-  ];
-
-  const _STRENGTH_ONLY_GOALS = [
-    { id: "stronger",  icon: "trophy",   text: "Get Stronger" },
-    { id: "general",   icon: "target",   text: "General Fitness" },
-  ];
-
   // Strength roles for hybrid athletes (§2.5.3). Radio, not checkbox —
-  // the generator needs exactly one. Drives PROGRAMMING (rep ranges,
+  // the generator needs exactly one. Race plans always use race_performance,
+  // so this is only asked when there is no race. Drives PROGRAMMING (rep ranges,
   // exercise bias) only — does not feed nutrition. Hypertrophy used to
   // live here as "Build Muscle" but it leaked into the body-comp math
   // by silently flipping bulking on; replaced with a neutral
@@ -1176,18 +1167,10 @@
   // without the nutrition side effect.
   const _HYBRID_STRENGTH_ROLES = [
     { id: "injury_prevention", icon: "shield",   text: "Injury Prevention", desc: "Keep joints durable, fix imbalances." },
-    { id: "race_performance",  icon: "trophy",   text: "Race Performance",  desc: "Support your race with sport-specific power." },
     { id: "general",           icon: "weights",  text: "General Strength",  desc: "Balanced full-body strength alongside cardio." },
     { id: "minimal",           icon: "flame",    text: "Minimal",           desc: "Light maintenance only." },
   ];
 
-  function _goalCardHTML(g) {
-    return '<button type="button" class="ob-v2-goal-card" data-goal="' + g.id + '" onclick="OnboardingV2._toggleGoal(this)">' +
-        '<span class="ob-v2-goal-icon" data-ob-icon="' + g.icon + '"></span>' +
-        '<span class="ob-v2-goal-text">' + _escape(g.text) + '</span>' +
-        '<span class="ob-v2-goal-check">&#10003;</span>' +
-      '</button>';
-  }
   function _roleCardHTML(r) {
     return '<button type="button" class="ob-v2-goal-card ob-v2-goal-card--role" data-role="' + r.id + '" onclick="OnboardingV2._toggleStrengthRole(this)">' +
         '<span class="ob-v2-goal-icon" data-ob-icon="' + r.icon + '"></span>' +
@@ -1199,166 +1182,46 @@
       '</button>';
   }
 
-  function _renderGoalCards() {
-    const host = document.getElementById("bp-v2-goal-cards");
-    if (!host) return;
-    const sports = _state.selectedSports || [];
-    const hasStrength = sports.includes("strength");
-    const hasEndurance = sports.some(s => ["run", "bike", "swim", "hyrox", "rowing"].includes(s));
-
-    let html = "";
-    let subtitle = "Select all that apply.";
-
-    if (hasStrength && !hasEndurance) {
-      // Standalone strength — single section, unchanged set
-      subtitle = "Select all that apply. These shape your rep ranges, volume, and nutrition.";
-      html += _STRENGTH_ONLY_GOALS.map(_goalCardHTML).join("");
-    } else if (!hasStrength && hasEndurance) {
-      // Standalone endurance — show endurance goals + a recommendation
-      // card. The user can accept to add strength and flip into hybrid.
-      subtitle = "Select all that apply. These shape your cardio intensity and volume.";
-      html += _ENDURANCE_GOALS.map(_goalCardHTML).join("");
-      html += '<div class="ob-v2-goal-recommendation" id="bp-v2-strength-recommendation">' +
-        '<div class="ob-v2-goal-recommendation-body">' +
-          '<div class="ob-v2-goal-recommendation-title">Recommendation — Add Strength</div>' +
-          '<p class="ob-v2-goal-recommendation-text">1–2 short strength sessions per week reduce injury risk and preserve muscle while you train endurance.</p>' +
-        '</div>' +
-        '<button type="button" class="ob-v2-btn-secondary ob-v2-goal-recommendation-btn" onclick="OnboardingV2._addStrengthFromRecommendation()">Add Strength</button>' +
-      '</div>';
-    } else if (hasStrength && hasEndurance) {
-      // Hybrid — two sections on one screen
-      subtitle = "Select all that apply for endurance, then pick one Strength Goal.";
-      html += '<div class="ob-v2-goal-section-label">Endurance Goals</div>';
-      html += _ENDURANCE_GOALS.map(_goalCardHTML).join("");
-      html += '<div class="ob-v2-goal-section-label ob-v2-goal-section-label--strength">Strength Goal</div>';
-      html += '<p class="ob-v2-goal-section-hint">Pick one — this shapes your strength sessions.</p>';
-      html += _HYBRID_STRENGTH_ROLES.map(_roleCardHTML).join("");
-      html += '<p class="ob-v2-goal-error" id="bp-v2-role-error" style="display:none">Pick a strength goal to continue.</p>';
-    } else {
-      // No sports selected at all — shouldn't be reachable via the UI
-      // but render something sensible if it is.
-      html += _ENDURANCE_GOALS.map(_goalCardHTML).join("");
-    }
-
-    host.innerHTML = html;
+  function _renderStrengthRoles() {
+    const show = !_strengthOnly(), box = document.getElementById("bp-v2-strength-role-section"), host = document.getElementById("bp-v2-strength-roles");
+    if (box) box.style.display = show ? "" : "none";
+    if (!show || !host) return;
+    host.innerHTML = _HYBRID_STRENGTH_ROLES.map(_roleCardHTML).join("");
     _hydrateIcons(host);
-
-    // Reapply previously-selected endurance goals (user going back)
-    (_state.trainingGoals || []).forEach(id => {
-      const el = host.querySelector('[data-goal="' + id + '"]');
-      if (el) el.classList.add("is-selected");
-    });
-    // Reapply previously-selected strength role
-    if (_state.strengthRole) {
-      const el = host.querySelector('[data-role="' + _state.strengthRole + '"]');
-      if (el) el.classList.add("is-selected");
-    }
-
-    const sub = document.getElementById("bp-v2-goal-subtitle");
-    if (sub) sub.textContent = subtitle;
+    const el = _state.strengthRole && host.querySelector('[data-role="' + _state.strengthRole + '"]');
+    if (el) el.classList.add("is-selected");
   }
 
-  function _toggleGoal(btn) { if (btn) btn.classList.toggle("is-selected"); }
-
-  // Radio semantics — only one role can be selected.
   function _toggleStrengthRole(btn) {
     if (!btn) return;
-    const host = document.getElementById("bp-v2-goal-cards");
-    if (!host) return;
-    host.querySelectorAll('[data-role]').forEach(el => el.classList.remove("is-selected"));
-    btn.classList.add("is-selected");
+    btn.parentElement.querySelectorAll("[data-role]").forEach(el => el.classList.toggle("is-selected", el === btn));
+    _state.strengthRole = btn.getAttribute("data-role");
     const errEl = document.getElementById("bp-v2-role-error");
     if (errEl) errEl.style.display = "none";
+    // Suggested days follow the role until the athlete changes the number.
+    if (!_state._strengthCountTouched) { _state._strengthSyncedFromPlan = false; _applyStrengthCountSideEffects(); }
   }
 
-  // "Add Strength" on the standalone-endurance recommendation card —
-  // promotes the athlete to hybrid by adding strength to their sports
-  // selection and re-rendering the goals screen with both sections.
-  function _addStrengthFromRecommendation() {
-    const sports = Array.isArray(_state.selectedSports) ? _state.selectedSports.slice() : [];
-    if (!sports.includes("strength")) sports.push("strength");
-    _state.selectedSports = sports;
-    _lsSet("selectedSports", sports);
-    _renderGoalCards();
+  // The sports a race needs. The athlete never has to list them.
+  const _RACE_SPORTS = { triathlon: ["swim", "bike", "run"], running: ["run"], cycling: ["bike"], swimming: ["swim"], hyrox: ["run", "hyrox"] };
+
+  function _selectRaceStrength(btn) {
+    if (!btn) return;
+    btn.parentElement.querySelectorAll("[data-race-strength]").forEach(el => el.classList.toggle("is-selected", el === btn));
+    const n = parseInt(btn.getAttribute("data-race-strength"), 10) || 0, gym = document.getElementById("bp-v2-race-gym");
+    if (gym) gym.style.display = n ? "" : "none";
   }
-  function _saveGoalsAndContinue() {
-    const goals = Array.from(document.querySelectorAll("#bp-v2-2 [data-goal].is-selected"))
-      .map(el => el.getAttribute("data-goal"));
-    const sports = _state.selectedSports || [];
-    const hasStrength = sports.includes("strength");
-    const hasEndurance = sports.some(s => ["run", "bike", "swim", "hyrox", "rowing"].includes(s));
-
-    // Defensive: bulk/cut don't apply to endurance-tinged plans (you
-    // can't bulk and train for a triathlon). Drop them if they leaked
-    // in through a stale saved state.
-    const cleaned = (hasEndurance)
-      ? goals.filter(g => g !== "bulk" && g !== "cut")
-      : goals;
-    _state.trainingGoals = cleaned;
-    _lsSet("trainingGoals", cleaned);
-
-    // Hybrid athletes must ALSO pick a Strength Goal (§2.5.3).
-    if (hasStrength && hasEndurance) {
-      const pickedRole = document.querySelector("#bp-v2-2 [data-role].is-selected")?.getAttribute("data-role") || null;
-      if (!pickedRole) {
-        const errEl = document.getElementById("bp-v2-role-error");
-        if (errEl) errEl.style.display = "";
-        const host = document.getElementById("bp-v2-goal-cards");
-        const firstRole = host?.querySelector("[data-role]");
-        if (firstRole && typeof firstRole.scrollIntoView === "function") {
-          firstRole.scrollIntoView({ behavior: "smooth", block: "center" });
-        }
-        return;
-      }
-      _state.strengthRole = pickedRole;
-      _lsSet("strengthRole", pickedRole);
-    } else {
-      // Not a hybrid athlete — clear any stale role so the generator
-      // doesn't read one that no longer applies.
-      _state.strengthRole = null;
-      _lsSet("strengthRole", null);
-    }
-
-    if (cleaned.includes("race")) { goTo("bp-v2-3-race"); _applyRaceCategoryDefault(); _applyRacePrioritySection(); return; }
-    // Strength-only users skip the generic Plan Details screen — the
-    // same fields (block length, session length, days per week) live
-    // on bp-v2-6 Strength Setup to avoid asking twice.
-    const strengthOnly = sports.length > 0 && sports.every(s => s === "strength");
-    if (strengthOnly) {
-      _state.raceEvents = [];
-      _lsSet("raceEvents", []);
-      goTo("bp-v2-4");
-      _renderThresholdSections();
-      return;
-    }
-    goTo("bp-v2-3-norace");
-  }
-
-  // Pre-select the Race Category dropdown based on the user's
-  // selectedSports. Hyrox-only → hyrox; single run/bike/swim → matching
-  // category; swim+bike+run → triathlon; etc. Only applied on first entry
-  // to the race step (when currentRace hasn't been saved yet) so coming
-  // back via Back doesn't clobber a manual change.
-  function _applyRaceCategoryDefault() {
-    // Default the race date to ~14 weeks out when the field is empty.
-    // Without this iOS Safari renders <input type="date"> as a tiny
-    // bubble (no value → no rendered placeholder text), AND the user
-    // could click Continue with no date set. 14w matches the
-    // "recommended plan" callout copy.
-    _applyRaceDateDefault();
-
-    const sel = document.getElementById("bp-v2-race-category");
-    if (!sel) return;
-    // Always derive from selectedSports when entering the race step —
-    // previously this short-circuited on _state.currentRace.date, but
-    // openBuildPlan() restores currentRace from raceEvents[0] (the
-    // existing A race on the calendar), so the date was populated from
-    // a DIFFERENT prior race and the guard prevented the new race's
-    // category from reflecting the current selection.
-    const cat = _defaultRaceCategoryForSports(_state.selectedSports || []);
-    if (!cat || cat === sel.value) return;
-    sel.value = cat;
-    _updateRaceTypes();
+  function _raceStrength() { return parseInt(document.querySelector("#bp-v2-race-strength [data-race-strength].is-selected")?.getAttribute("data-race-strength") || "0", 10); }
+  // Race plans use full-body strength that supports the race. The number of days is the only choice.
+  function _applyRaceStrength() {
+    const lifts = _raceStrength();
+    _state.selectedSports = _state.selectedSports.filter(x => x !== "strength").concat(lifts ? ["strength"] : []);
+    _state.strengthSetup = { sessionsPerWeek: lifts, split: "fullBody", customMuscles: [], sessionLength: 45 };
+    _state.strengthRole = lifts ? "race_performance" : null;
+    _state._strengthSyncedFromPlan = true;
+    _lsSet("selectedSports", _state.selectedSports);
+    _lsSet("strengthSetup", _state.strengthSetup);
+    _lsSet("strengthRole", _state.strengthRole);
   }
 
   function _applyRaceDateDefault() {
@@ -1371,30 +1234,6 @@
     _updateWeeksCallout();
   }
 
-  function _defaultRaceCategoryForSports(sports) {
-    if (!Array.isArray(sports) || !sports.length) return null;
-    const has = s => sports.includes(s);
-    if (has("triathlon")) return "triathlon";
-    if (has("swim") && has("bike") && has("run")) return "triathlon";
-    // Hyrox is distinctive — any selection containing it defaults to
-    // hyrox, unless the three tri disciplines were also picked (handled
-    // above). Checked before the single-discipline branch so run+hyrox
-    // stays Hyrox rather than degrading to Running.
-    if (has("hyrox")) return "hyrox";
-    // Strength is a companion sport, not a race category — ignore it
-    // when deciding the default so "run + strength" still defaults to
-    // Running and "bike + strength" still defaults to Cycling.
-    const endurance = sports.filter(s => s !== "strength");
-    if (endurance.length === 1) {
-      if (endurance[0] === "run")   return "running";
-      if (endurance[0] === "bike")  return "cycling";
-      if (endurance[0] === "swim")  return "swimming";
-    }
-    if (endurance.includes("run"))  return "running";
-    if (endurance.includes("bike")) return "cycling";
-    if (endurance.includes("swim")) return "swimming";
-    return null;
-  }
 
   function _updateRaceTypes() {
     const cat = document.getElementById("bp-v2-race-category")?.value;
@@ -1406,7 +1245,6 @@
       cycling:   [["century","Century"],["granFondo","Gran Fondo"],["crit","Criterium"],["stage","Stage Race"]],
       swimming:  [["openWater","Open Water 5K"],["pool","Pool Meet"]],
       hyrox:     [["hyrox","Hyrox"]],
-      other:     [["custom","Custom Race"]],
     };
     const list = OPTIONS[cat] || OPTIONS.triathlon;
     typeSel.innerHTML = list.map(([v, l]) => `<option value="${v}">${_escape(l)}</option>`).join("");
@@ -1429,18 +1267,8 @@
     const date = input && input.value;
     const text = document.getElementById("bp-v2-weeks-text");
     if (!text) return;
-    const gap = document.getElementById("bp-v2-gap-fill-section");
-    // B race short-circuits the whole plan flow — there's no new
-    // training block being generated, so the "extra time before your
-    // plan starts" lead-in block is meaningless. Hide it whenever the
-    // current race priority is B, regardless of how far out the race is.
-    const currentPriority = (_state.currentRace && _state.currentRace.priority) || "A";
-    if (currentPriority === "B") {
-      if (gap) gap.style.display = "none";
-    }
     if (!date) {
       text.textContent = "Pick a race date to see your timeline.";
-      if (gap && currentPriority !== "B") gap.style.display = "none";
       return;
     }
     // Guard against typos like year "20205" that produce nonsense week
@@ -1449,7 +1277,6 @@
     const now = new Date();
     if (isNaN(parsed.getTime())) {
       text.textContent = "That doesn't look like a valid race date — please re-enter.";
-      if (gap && currentPriority !== "B") gap.style.display = "none";
       return;
     }
     // Reject past dates — training plans are built backwards from a
@@ -1457,22 +1284,17 @@
     const todayMid = new Date(); todayMid.setHours(0, 0, 0, 0);
     if (parsed < todayMid) {
       text.textContent = "That date is in the past — pick a date in the future.";
-      if (gap && currentPriority !== "B") gap.style.display = "none";
       return;
     }
     const diffDays = Math.max(0, Math.ceil((parsed - now) / 86400000));
     const weeks = Math.ceil(diffDays / 7);
     if (weeks > MAX_PLAN_WEEKS) {
       text.textContent = "That date is more than 2 years out — double-check the year.";
-      if (gap && currentPriority !== "B") gap.style.display = "none";
       return;
     }
     const raceType = document.getElementById("bp-v2-race-type")?.value || "ironman";
     const planMax = _planWeeksForType(raceType);
-    text.textContent = weeks + " weeks until your race. Recommended plan length: " + planMax[0] + "-" + planMax[1] + " weeks.";
-    if (gap && currentPriority !== "B") {
-      gap.style.display = weeks > planMax[1] ? "" : "none";
-    }
+    text.textContent = weeks + " weeks until your race." + (weeks > planMax[1] ? " That leaves time to build a base first." : weeks < planMax[0] ? " That's short for this distance, so your plan will be condensed." : "");
   }
   function _planWeeksForType(type) {
     const map = {
@@ -1488,18 +1310,6 @@
     document.querySelectorAll("#bp-v2-3-race [data-race-goal]").forEach(el => el.classList.remove("is-selected"));
     btn.classList.add("is-selected");
   }
-  function _selectLeadInPhase(btn) {
-    if (!btn) return;
-    document.querySelectorAll("#bp-v2-gap-fill-section [data-leadin-phase]").forEach(el => el.classList.remove("is-selected"));
-    btn.classList.add("is-selected");
-  }
-  function _adjustLeadIn(delta) {
-    const cur = parseInt(document.getElementById("bp-v2-leadin-count")?.textContent, 10) || 4;
-    const next = Math.max(1, Math.min(7, cur + delta));
-    _state.leadInCount = next;
-    const el = document.getElementById("bp-v2-leadin-count");
-    if (el) el.textContent = String(next);
-  }
   function _selectRacePriority(btn) {
     if (!btn) return;
     const group = btn.parentElement;
@@ -1507,10 +1317,7 @@
     group.querySelectorAll(".ob-v2-chip").forEach(el => el.classList.remove("is-selected"));
     btn.classList.add("is-selected");
     _state.currentRace.priority = btn.getAttribute("data-race-priority") || "A";
-    // Re-run the weeks-callout so the lead-in / gap-fill section
-    // hides instantly when the user flips to B (and reappears for A
-    // if they have enough runway).
-    _updateWeeksCallout();
+    _applyRaceQuestions();
   }
 
   // Returns the first upcoming A-priority race in localStorage.events,
@@ -1535,19 +1342,24 @@
     if (!existing) {
       group.style.display = "none";
       _state.currentRace.priority = "A";
+      _applyRaceQuestions();
       return;
     }
     group.style.display = "";
     const hint = document.getElementById("bp-v2-race-priority-hint");
     if (hint) {
       const name = existing.name || existing.type || "your current A race";
-      hint.textContent = 'You already have an A race (' + name + '). Only one A race at a time — pick A to demote ' + name + ' to B, or keep this as a B race.';
+      hint.textContent = `You're already training for ${name}. Your plan is built around one main race, and gets easier around tune-up races.`;
     }
-    // Default the new race to B when an A race exists.
-    _state.currentRace.priority = "B";
-    group.querySelectorAll(".ob-v2-chip").forEach(el =>
-      el.classList.toggle("is-selected", el.getAttribute("data-race-priority") === "B")
-    );
+    // No default: a wrong guess here means the athlete never gets the plan they came for.
+    _state.currentRace.priority = "";
+    group.querySelectorAll(".ob-v2-chip").forEach(el => el.classList.remove("is-selected"));
+    _applyRaceQuestions();
+  }
+  // A B race rides on the existing plan, so goal and strength don't apply to it.
+  function _applyRaceQuestions() {
+    const b = _state.currentRace.priority === "B";
+    ["bp-v2-race-goal-group", "bp-v2-race-strength"].forEach(id => { const el = document.getElementById(id); if (el) el.style.display = b ? "none" : ""; });
   }
 
   function _saveRaceAndContinue() {
@@ -1555,11 +1367,10 @@
     const category = document.getElementById("bp-v2-race-category")?.value || "triathlon";
     const type = document.getElementById("bp-v2-race-type")?.value || "ironman";
     const date = document.getElementById("bp-v2-race-date")?.value || "";
-    const goal = document.querySelector("#bp-v2-3-race [data-race-goal].is-selected")?.getAttribute("data-race-goal") || "finish";
-    const priority = document.querySelector("#bp-v2-race-priority-group [data-race-priority].is-selected")?.getAttribute("data-race-priority") || _state.currentRace.priority || "A";
-    const leadInPhase = document.querySelector("#bp-v2-gap-fill-section [data-leadin-phase].is-selected")?.getAttribute("data-leadin-phase") || null;
-    const gapVisible = document.getElementById("bp-v2-gap-fill-section")?.style.display !== "none";
-    const leadIn = gapVisible && leadInPhase ? { phase: leadInPhase, daysPerWeek: _state.leadInCount } : null;
+    const priority = _state.currentRace.priority;
+    const goal = document.querySelector("#bp-v2-3-race [data-race-goal].is-selected")?.getAttribute("data-race-goal") || (priority === "B" ? "finish" : "");
+    const err = document.getElementById("bp-v2-race-error");
+    if (err) err.hidden = true;
 
     // Race date is required. Without it plan generation has no target
     // week to work back from, and the UI already prompts the user via
@@ -1597,7 +1408,16 @@
 
     // Existing A-race priority changes belong to the final checked commit,
     // not this intermediate wizard step (the replacement can still fail).
-    const race = { name: name || type, category, type, date, priority, goal, leadIn };
+    if (!priority) {
+      if (err) { err.textContent = "Is this your main race, or a tune-up?"; err.hidden = false; err.scrollIntoView?.({ block: "center" }); }
+      return;
+    }
+    if (!goal) {
+      if (err) { err.textContent = "Pick a goal. It decides how hard your plan is."; err.hidden = false; err.scrollIntoView?.({ block: "center" }); }
+      return;
+    }
+    const picked = document.getElementById("bp-v2-race-type"), label = picked && picked.selectedOptions && picked.selectedOptions[0];
+    const race = { name: name || (label && label.textContent) || type, category, type, date, priority, goal };
     _state.currentRace = race;
     _state.raceEvents = [race];
 
@@ -1620,6 +1440,10 @@
       _renderBRaceReview(race);
       return;
     }
+
+    _state.selectedSports = (_RACE_SPORTS[category] || ["run"]).slice();
+    _applyRaceStrength();
+    if (!_state._scheduleTouched) _BP_DAYS.forEach(d => { _state.schedule[d] = []; });
 
     goTo("bp-v2-4");
     _renderThresholdSections();
@@ -1902,7 +1726,8 @@
     // Bodyweight-only users have no meaningful 1RMs to report —
     // skip the Squat / Bench / Deadlift threshold section entirely.
     // Their plan will render bodyweight-library exercises instead.
-    if (sports.includes("strength") && _state.gymAccess !== "bodyweight") {
+    // Max lifts don't change a race plan, so they're only asked without a race.
+    if (sports.includes("strength") && _state.gymAccess !== "bodyweight" && !_state.trainingGoals.includes("race")) {
       sections.push(_strengthThresholdSection());
     }
     if (sports.includes("hyrox"))    sections.push(_thresholdSection("hyrox", "Hyrox", "trophy", THRESHOLD_METHODS.hyrox));
@@ -2204,7 +2029,8 @@
       result[key]._updatedAt = (zonesAfterSave[zoneSport[key]] || {}).lastUpdated || new Date().toISOString();
     });
     _lsSet("thresholds", result);
-    if (!_state.selectedSports.includes("strength")) {
+    if (_triActive()) { goTo("bp-v2-tri"); _renderTriScreen(); return; }
+    if (_state.trainingGoals.includes("race") || !_state.selectedSports.includes("strength")) {
       if (_shouldShowLongDays()) { goTo("bp-v2-4b"); _renderLongDayBlocks(); }
       else { goTo("bp-v2-5"); _renderSchedule(); }
       return;
@@ -2328,6 +2154,7 @@
     const cur = _state.strengthSetup.sessionsPerWeek;
     const next = Math.max(0, Math.min(7, cur + delta));
     _state.strengthSetup.sessionsPerWeek = next;
+    _state._strengthCountTouched = true;
     const el = document.getElementById("bp-v2-strength-count");
     if (el) el.textContent = String(next);
     _applyStrengthCountSideEffects();
@@ -2357,6 +2184,7 @@
         injury_prevention: 2,
         race_performance:  2,
         hypertrophy:       3,
+        general:           3,
         minimal:           1,
       }[role];
       const ENDURANCE_RACES = new Set([
@@ -2393,6 +2221,15 @@
       el.classList.toggle("is-selected", el.getAttribute("data-str-length") === curLen);
     });
 
+    _renderStrengthRoles();
+    // With other sports, the role sets how long strength takes, so don't ask.
+    const lenBox = document.getElementById("bp-v2-strength-length-section");
+    if (lenBox) lenBox.style.display = strengthOnly ? "" : "none";
+    // Suggest the split for this many days until the athlete picks one.
+    if (!_state._splitTouched) {
+      _state.strengthSetup.split = count <= 2 ? "fullBody" : "ppl";
+      document.querySelectorAll("#bp-v2-split-chips [data-split]").forEach(el => el.classList.toggle("is-selected", el.getAttribute("data-split") === _state.strengthSetup.split));
+    }
     const rest = document.getElementById("bp-v2-strength-rest");
     if (rest) rest.style.display = count === 0 ? "none" : "";
     const rec = document.getElementById("bp-v2-split-rec");
@@ -2421,17 +2258,6 @@
       document.querySelectorAll("#bp-v2-strength-block-section [data-str-duration]").forEach(el => {
         el.classList.toggle("is-selected", el.getAttribute("data-str-duration") === String(_state.planDetails.duration));
       });
-      const refreshRaw = _state.strengthSetup.refreshWeeks;
-      const refreshVal = refreshRaw === "custom" ? "custom" : String(refreshRaw || 4);
-      document.querySelectorAll("#bp-v2-strength-block-section [data-str-refresh]").forEach(el => {
-        el.classList.toggle("is-selected", el.getAttribute("data-str-refresh") === refreshVal);
-      });
-      const refreshCustom = document.getElementById("bp-v2-str-refresh-custom");
-      if (refreshCustom) refreshCustom.style.display = refreshVal === "custom" ? "" : "none";
-      const refreshInp = document.getElementById("bp-v2-str-refresh-weeks");
-      if (refreshInp && _state.strengthSetup.customRefreshWeeks) {
-        refreshInp.value = String(_state.strengthSetup.customRefreshWeeks);
-      }
     }
   }
   function _selectStrDuration(btn) {
@@ -2453,37 +2279,12 @@
       }
     }
   }
-  function _selectStrRefresh(btn) {
-    if (!btn) return;
-    const group = btn.parentElement;
-    if (!group) return;
-    group.querySelectorAll(".ob-v2-chip").forEach(el => el.classList.remove("is-selected"));
-    btn.classList.add("is-selected");
-    const val = btn.getAttribute("data-str-refresh");
-    const customBlock = document.getElementById("bp-v2-str-refresh-custom");
-    if (val === "custom") {
-      _state.strengthSetup.refreshWeeks = "custom";
-      if (customBlock) customBlock.style.display = "";
-      const inp = document.getElementById("bp-v2-str-refresh-weeks");
-      if (inp) {
-        const stored = _state.strengthSetup.customRefreshWeeks;
-        inp.value = stored ? String(stored) : "";
-        setTimeout(() => inp.focus(), 0);
-      }
-    } else {
-      _state.strengthSetup.refreshWeeks = parseInt(val, 10) || 4;
-      if (customBlock) customBlock.style.display = "none";
-    }
-  }
-  function _setCustomRefresh(val) {
-    const n = parseInt(val, 10);
-    _state.strengthSetup.customRefreshWeeks = (n > 0 && n <= 52) ? n : null;
-  }
   function _selectSplit(btn) {
     if (!btn) return;
     document.querySelectorAll("#bp-v2-split-chips .ob-v2-chip").forEach(el => el.classList.remove("is-selected"));
     btn.classList.add("is-selected");
     _state.strengthSetup.split = btn.getAttribute("data-split");
+    _state._splitTouched = true;
     const customBlock = document.getElementById("bp-v2-custom-muscles");
     if (customBlock) customBlock.style.display = _state.strengthSetup.split === "custom" ? "" : "none";
     if (_state.strengthSetup.split === "custom") _renderCustomDayList();
@@ -2548,6 +2349,14 @@
     _state.strengthSetup.sessionLength = parseInt(btn.getAttribute("data-str-length"), 10) || 45;
   }
   function _saveStrengthAndContinue() {
+    if (!_strengthOnly() && _state.strengthSetup.sessionsPerWeek > 0 && !_state.strengthRole) {
+      const err = document.getElementById("bp-v2-role-error");
+      if (err) { err.style.display = ""; err.scrollIntoView?.({ block: "center" }); }
+      return;
+    }
+    // The plan reads session length from planDetails, so a strength-only answer has to land there.
+    if (_strengthOnly()) _state.planDetails.sessionLength = String(_state.strengthSetup.sessionLength || 45);
+    _lsSet("strengthRole", _state.strengthRole);
     // customMuscles is now a per-day object (see _renderCustomDayList).
     // _toggleMuscleForDay maintains it in _state directly, so we just
     // persist whatever's there. Non-custom splits leave it empty.
@@ -2573,7 +2382,14 @@
     // Only show the screen if at least one "long" sport is actually selected.
     return needed.some(s => _state.selectedSports.includes(s));
   }
+  // Move a group of questions to the screen that needs it, so it exists once in the page.
+  function _placeBlock(id, hostId, before) {
+    const el = document.getElementById(id), host = document.getElementById(hostId);
+    if (el && host && el.parentElement !== host) host.insertBefore(el, before ? host.querySelector(before) : null);
+  }
   function _renderLongDayBlocks() {
+    if (_triActive()) _placeBlock("bp-v2-longdays", "bp-v2-tri-longdays");
+    else _placeBlock("bp-v2-longdays", "bp-v2-4b", ".ob-v2-btn-primary");
     const needed = _longSportsForRace(_state.currentRace);
     const run  = document.getElementById("bp-v2-longrun-block");
     const ride = document.getElementById("bp-v2-longride-block");
@@ -2636,6 +2452,7 @@
     btn.classList.add("is-selected");
     _state.longDays[which] = btn.getAttribute(attr);
     _refreshLongDayAvailability();
+    if (_triActive()) _lockLongDays();
   }
 
   // Grey out chips on the OTHER discipline that would create a back-to-back
@@ -2686,19 +2503,34 @@
     const now = window.TriathlonPlan.today();
     set("bp-v2-tri-start", _state.triInputs && t.startDate >= now ? t.startDate : now);
     const start = document.getElementById("bp-v2-tri-start"); if (start) { start.min = now; start.max = _state.currentRace.date; }
-    const longs = [_state.longDays.longRun, _state.longDays.longRide];
+    _renderLongDayBlocks();
+    // Strength is asked with the race. Editing skips that screen, so it is asked here instead.
+    if (_state._editing) {
+      _placeBlock("bp-v2-race-strength", "bp-v2-tri-longdays");
+      const n = document.querySelector(`[data-race-strength="${Math.min(3, _state.selectedSports.includes("strength") ? t.strengthPerWeek || 0 : 0)}"]`);
+      if (n) _selectRaceStrength(n);
+    }
     const seven = window.TriathlonPlan.defaultDays(_state.currentRace) === 7;
     const days = (t.days || (seven ? ["Mon"] : []).concat(["Tue", "Wed", "Thu", "Fri", "Sat", "Sun"])).map(d => d.toLowerCase());
     const hint = document.getElementById("bp-v2-tri-days-hint");
     if (hint) hint.textContent = seven ? "With all 7 days, one is a short, easy swim or ride, or off. Easier weeks still have a full rest day." : "Your plan always keeps one full rest day, even if you pick all 7.";
     document.querySelectorAll("#bp-v2-tri [data-triday]").forEach(el => {
-      const d = el.getAttribute("data-triday"), locked = longs.includes(d);
-      el.classList.toggle("is-selected", locked || days.includes(d));
-      el.setAttribute("aria-disabled", String(locked)); // stays highlighted: it is included, just not removable
-      el.title = locked ? "This is one of your long days." : "";
+      el.classList.toggle("is-selected", days.includes(el.getAttribute("data-triday")));
     });
+    _lockLongDays();
     const err = document.getElementById("bp-v2-tri-error"); if (err) err.hidden = true;
     if (window.TriathlonTimeOff) window.TriathlonTimeOff.open("bp-v2-tri-trips", t.timeOff, _state.currentRace.date);
+  }
+
+  // Long days are always training days: highlighted, and not removable.
+  function _lockLongDays() {
+    const longs = [_state.longDays.longRun, _state.longDays.longRide];
+    document.querySelectorAll("#bp-v2-tri [data-triday]").forEach(el => {
+      const locked = longs.includes(el.getAttribute("data-triday"));
+      if (locked) el.classList.add("is-selected");
+      el.setAttribute("aria-disabled", String(locked));
+      el.title = locked ? "This is one of your long days." : "";
+    });
   }
 
   function _toggleTriDay(btn) { if (btn && btn.getAttribute("aria-disabled") !== "true") btn.classList.toggle("is-selected"); }
@@ -2715,6 +2547,9 @@
     };
     try {
       const cap = d => d ? d.charAt(0).toUpperCase() + d.slice(1) : undefined;
+      if (!_state.longDays.longRun || !_state.longDays.longRide) throw new Error("Pick a day for both your long run and your long ride.");
+      if (_state._editing) _applyRaceStrength();
+      _lsSet("longDays", _state.longDays);
       const rideHours = num("bp-v2-tri-ride", 10, "Longest ride (hours)");
       const days = Array.from(document.querySelectorAll("#bp-v2-tri [data-triday].is-selected")).map(el => cap(el.getAttribute("data-triday")));
       if (days.length < 4) throw new Error("Pick at least 4 training days. Triathlon has three sports to fit in.");
@@ -2744,13 +2579,6 @@
   }
 
   function _saveLongDaysAndContinue() {
-    if (_triActive()) {
-      if (!_state.longDays.longRun || !_state.longDays.longRide) { alert("Pick a day for both your long run and your long ride."); return; }
-      _lsSet("longDays", _state.longDays);
-      goTo("bp-v2-tri");
-      _renderTriScreen();
-      return;
-    }
     // Persist for the rule engine — classifier + session assembler read
     // localStorage["longDays"] and anchor long run / long ride placement
     // to these days.
@@ -3129,7 +2957,8 @@
     // rather than skipping it. The redundancy rule (no standalone
     // run or bike stacked with brick) is never relaxed — that would
     // just double-count volume.
-    if (sports.includes("bike") && sports.includes("run")) {
+    // Bricks train the race-day bike-to-run change, so only a race gets one automatically.
+    if (sports.includes("bike") && sports.includes("run") && _state.currentRace.date) {
       const hasBrick = _BP_DAYS.some(d => _state.schedule[d].includes("brick"));
       if (!hasBrick) {
         const isLongDay = d => _state.schedule[d].includes("run-long") || _state.schedule[d].includes("bike-long");
@@ -3248,7 +3077,9 @@
         else if (isRest(d))          base = 20;  // carve strength into rest day
         else                         base = 10;  // empty day, unlikely here
         const pt = pairTypeOf(d);
-        return base - pairsUsed[pt] * DIVERSITY_PENALTY;
+        // Lifting alone on an open day is not a "pair", so it never runs out of days. Spread those out.
+        const penalty = (pt === "rest" ? 0 : pairsUsed[pt] * DIVERSITY_PENALTY) + (_BP_DAYS.some(o => hasStr(o) && _areAdjacentDow(o, d)) ? 5 : 0);
+        return Math.max(0, base - penalty);
       };
 
       for (let i = 0; i < strength; i++) {
@@ -3365,7 +3196,7 @@
     const PSD = window.PlanSessionDistribution;
     if (!PSD || !PSD.getDistribution) return;
     const race = _state.currentRace;
-    if (!race || !race.type) return;
+    if (!race || !race.type || !race.date) return; // no race: keep the week the athlete asked for
 
     const sportProfile = PSD.sportProfileForRaceType(race.type);
     if (!sportProfile) return;
@@ -3587,6 +3418,7 @@
       if (!selectedBuckets.has(disc)) return; // user didn't opt in — skip
       let want = target[disc] || 0;
       if (runCap != null && disc === "run") want = Math.min(want, runCap);
+      if (disc === "strength") want = Math.min(want, _state.strengthSetup.sessionsPerWeek || 0); // the athlete chose this number
       let have = currentCounts()[disc] || 0;
       let safety = 0;
       while (have < want && safety < 14) {
@@ -5512,13 +5344,13 @@
     Object.assign(window.OnboardingV2, {
       _bpBack,
       _toggleSport, _applySportSideEffects, _selectGym, _saveSportsAndContinue,
-      _toggleGoal, _toggleStrengthRole, _addStrengthFromRecommendation, _saveGoalsAndContinue, _renderGoalCards,
-      _updateRaceTypes, _updateWeeksCallout, _selectRaceGoal, _selectRacePriority, _applyRacePrioritySection, _applyRaceCategoryDefault, _selectLeadInPhase, _adjustLeadIn, _saveRaceAndContinue,
+      _toggleStrengthRole, _chooseRace, _selectRaceStrength,
+      _updateRaceTypes, _updateWeeksCallout, _selectRaceGoal, _selectRacePriority, _applyRacePrioritySection, _saveRaceAndContinue,
       _selectPlanOption, _setCustomDuration, _adjustDaysPerWeek, _setStartDate, _saveNoraceAndContinue,
       _renderThresholdSections, _toggleTestMe, _changeThresholdMethod, _saveThresholdsAndContinue, _testMeForEverythingAndContinue, _editThreshold,
       _adjustStrengthCount, _applyStrengthCountSideEffects, _selectSplit, _toggleMuscle,
       _renderCustomDayList, _toggleMuscleForDay,
-      _selectStrLength, _selectStrDuration, _selectStrRefresh, _setCustomRefresh, _saveStrengthAndContinue,
+      _selectStrLength, _selectStrDuration, _saveStrengthAndContinue,
       _renderTriScreen, _toggleTriDay, _saveTriAndContinue,
       _shouldShowLongDays, _renderLongDayBlocks, _selectLongDay, _saveLongDaysAndContinue,
       _renderSchedule, _removeSlot, _removeSlotAt,
