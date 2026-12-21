@@ -589,7 +589,7 @@ function _hydrationResolveDurationMin(w) {
   //    phase-specific variants are respected.
   try {
     if (w.discipline && w.load && typeof getSessionTemplate === "function") {
-      const tmpl = getSessionTemplate(w.discipline, w.load, w.weekNumber);
+      const tmpl = w.templateWorkout || getSessionTemplate(w.discipline, w.load, w.weekNumber);
       if (tmpl && Array.isArray(tmpl.steps)) {
         let sum = 0;
         for (const st of tmpl.steps) {

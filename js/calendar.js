@@ -3713,7 +3713,9 @@ function saveSessionCompletion(sessionId, type, dateStr, hasExercises) {
     const _entry = _plan2.find(p => {
       const cid = `plan-${p.date}-${p.raceId}-${p.discipline}`;
       return cid === sessionId;
-    });
+    }) || (String(sessionId).startsWith("session-sw-")
+      ? (JSON.parse(localStorage.getItem("workoutSchedule") || "[]") || []).find(w => w && w.isThresholdTest && `session-sw-${w.id}` === sessionId)
+      : null);
     if (_entry && _entry.isThresholdTest && window.PostTestModal) {
       setTimeout(() => window.PostTestModal.maybeOpenForCompletedWorkout(_entry), 800);
     }
@@ -3948,7 +3950,7 @@ function getDayTotals(dateStr) {
     // heuristic missed. Mirror the planEntry path (above) and prefer the
     // template's duration when one exists so badge + day total reconcile.
     if (w.discipline && w.load) {
-      const session = (typeof getSessionTemplate === "function"
+      const session = w.templateWorkout || (typeof getSessionTemplate === "function"
                         ? getSessionTemplate(w.discipline, w.load, w.weekNumber, w.date)
                         : null)
                     || (SESSION_DESCRIPTIONS[w.discipline] || {})[w.load];
@@ -4742,7 +4744,8 @@ function _renderDayDetailInner(dateStr, content, preloadedData) {
         // Always look up the template — used as the source of truth for the
         // session's intended total duration (the badge), and as a fallback
         // for any rest period the legacy editor seed silently dropped.
-        const _tpl = (typeof getSessionTemplate === "function"
+        // A session that carries its own saved workout always wins over a lookup.
+        const _tpl = (effectLoad === w.load && w.templateWorkout) || (typeof getSessionTemplate === "function"
                        ? getSessionTemplate(w.discipline, effectLoad, w.weekNumber, dateStr)
                        : null)
                   || (SESSION_DESCRIPTIONS[w.discipline] || {})[effectLoad];

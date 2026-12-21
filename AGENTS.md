@@ -45,7 +45,7 @@ Read `docs/CODE_REVIEW_2026-11-09.md` for the full picture. The short version:
 
 - **Three plan engines exist.** The target is the Rule Engine: `js/athlete-classifier.js` > `js/arc-builder.js` > `js/session-assembler.js` > `js/plan-generator.js` (`PlanGenerator.generate`). It is not wired into the app yet.
   - `js/planner.js` `generateTrainingPlan()` is the live path. Fix bugs there, but put new logic in the Rule Engine.
-  - `js/triathlon-engine.js` + `sources-of-truth/triathlon/` hold the approved triathlon method. It is the planned triathlon stage of the Rule Engine, not a fourth engine, and is not connected yet. Change its numbers only in `triathlon-rules.json`.
+  - `js/triathlon-engine.js` + `sources-of-truth/triathlon/` hold the approved triathlon method. It is the triathlon stage of the Rule Engine, not a fourth engine. `js/triathlon-plan.js` connects it, for admin accounts only (`TriathlonPlan.enabled`). Change its numbers only in `triathlon-rules.json`, then run `node scripts/build-triathlon-rules.js`.
   - `js/philosophy-planner.js` + `js/rules-engine.js` are legacy. Do not extend them.
 - **Coaching features are paused** (`js/coach-*.js`, `js/client-coach*.js`, `js/admin-coaches.js`, `supabase/functions/coach-*`). Don't build on them. Security fixes only.
 - Priorities, in order: security fixes > one plan engine > data layer off localStorage > Apple Health input > adaptive coaching.

@@ -1,5 +1,5 @@
 // IronZ triathlon planning stage. Method: sources-of-truth/triathlon/TRIATHLON_METHOD.md
-// NOT connected to the live app: index.html does not load it and nothing calls it.
+// Called only through js/triathlon-plan.js, which also controls who can use it.
 // Every number comes from triathlon-rules.json, passed in as R. Do not hard-code training values here.
 // Pure: same input + rules = same plan. No clock, storage, network or AI.
 (function (root) {
@@ -107,7 +107,7 @@
     trace.push(`TRI-VOL-001 peak ${peak.toFixed(1)}h, start ${start.toFixed(1)}h, +${((g - 1) * 100).toFixed(1)}% per load week`);
 
     const topRung = Math.min(R.peakRung[level][goal], R.rungCapByRace[race]);
-    const plan = []; let li = 0, actual = 0, last = m, lastTest = -99; const best = { bike: input.recentLongRide, run: input.recentLongRun }, G = R.longGrowth;
+    const T = trainingDays(input), plan = []; let li = 0, actual = 0, last = m, lastTest = -99; const best = { bike: input.recentLongRide, run: input.recentLongRun }, G = R.longGrowth;
     for (let w = 0; w < avail; w++) {
       const t = startMon + w * 7 * DAY, p = w - maint; let phase, stage, kind, hours, rung;
       if (p < 0) { phase = stage = 'maintenance'; kind = maintKinds[w]; hours = maintHours[w]; rung = Math.max(1, topRung - 2); }
@@ -127,17 +127,76 @@
       if (kind === 'recovery' && actual) hours = actual * (1 - R.recovery.volumeCut);
       if (kind === 'taper' && actual) hours = Math.min(peak, actual) * R.taperVolume[taper][p - nTrain];
       const longMax = { bike: Math.max(best.bike * (1 + G.pct), best.bike + G.minRide), run: Math.max(best.run * (1 + G.pct), best.run + G.minRun) };
-      const wk = week({ rideCap: ride && ride.target, longMax, weak: R.weakSport.stages.includes(stage) ? weak : null, w, start: iso(t), phase, stage, kind, hours, rung, test, race, level, raceDow: (new Date(ms(input.raceDate)).getUTCDay() + 6) % 7, raceWeek: w === avail - 1 }, R);
+      const wk = week({ T, rideCap: ride && ride.target, longMax, weak: R.weakSport.stages.includes(stage) ? weak : null, w, start: iso(t), phase, stage, kind, hours, rung, test, race, level, raceDow: (new Date(ms(input.raceDate)).getUTCDay() + 6) % 7, raceWeek: w === avail - 1 }, R);
       plan.push(wk);
       if (kind === 'load') { actual = sum(wk.sessions.map(x => x.min)) / 60; best.bike = Math.max(best.bike, wk.longRide); best.run = Math.max(best.run, wk.longRun); }
     }
+    if (plan.some(k => (k.notes || []).includes('HARD_DAY_DROPPED'))) flags.push({ code: 'HARD_DAY_DROPPED', msg: 'Your training days are too close together for every hard session, so some were made easy.' });
+    if (plan.some(k => (k.notes || []).includes('SESSION_DROPPED'))) flags.push({ code: 'SESSION_DROPPED', msg: 'There are more sessions than your training days can hold, so some easy ones were left out.' });
     const topRide = Math.max(...plan.map(k => k.longRide));
     if (ride && topRide < ride.split * R.rideFromBikeSplit.warnBelow) flags.push({ code: 'LONG_RIDE_SHORT', msg: `Longest ride ${topRide} min is well under the expected ${ride.split} min bike split. More weekly hours would help.` });
     return { ride, rulesVersion: R.version, input, athlete: scored, weakSport: weak, planWeeks: weeks, maintenanceWeeks: maint, targetPeakHours: target, peakHours: +peak.toFixed(1), flags, trace, weeks: plan };
   }
 
-  // Where each sport's sessions land. Long ride Sat, long run Sun, hard bike Tue, hard run Thu.
-  const DAYS = { bike: ['Sat', 'Tue', 'Thu', 'Fri'], run: ['Sun', 'Thu', 'Tue', 'Fri'], swim: { 2: ['Wed', 'Fri'], 3: ['Wed', 'Fri', 'Sun'], 4: ['Tue', 'Wed', 'Fri', 'Sun'], 5: ['Tue', 'Wed', 'Thu', 'Fri', 'Sun'] } };
+  const WEEK = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+  // The athlete's training days. Always leaves one full rest day, and always includes the long days.
+  function trainingDays(input) {
+    const longRide = WEEK.includes(input.longRideDay) ? input.longRideDay : 'Sat';
+    const longRun = WEEK.includes(input.longRunDay) && input.longRunDay !== longRide ? input.longRunDay : longRide === 'Sun' ? 'Sat' : 'Sun';
+    const picked = Array.isArray(input.days) && input.days.length ? input.days : WEEK.slice(1);
+    let days = WEEK.filter(d => picked.includes(d) || d === longRide || d === longRun);
+    if (days.length === 7) { const rest = ['Mon', 'Fri', 'Thu'].find(d => d !== longRide && d !== longRun); days = days.filter(d => d !== rest); }
+    return { days, longRide, longRun };
+  }
+
+  // Put sessions on days. Never a hard ride and hard run on the same or neighbouring days.
+  // Everything else is a preference: spread each sport out, spread the work out, protect long days.
+  function place(S, T) {
+    const at = (s, d) => { s.day = d; }, idx = d => WEEK.indexOf(d), on = d => S.filter(s => s.day === d);
+    const near = (a, b) => { const g = Math.abs(idx(a) - idx(b)); return Math.min(g, 7 - g); };
+    const notes = []; S.forEach(s => { s.day = null; });
+    S.forEach(s => { if (s.type === 'long') at(s, s.sport === 'bike' ? T.longRide : T.longRun); if (s.type === 'brick') at(s, T.longRide); });
+    const isHard = s => s.sport !== 'swim' && s.hard > 0, longs = [T.longRide, T.longRun];
+    const q = S.filter(s => s.sport !== 'swim' && (s.type === 'quality' || s.type === 'test'));
+    // Try every pair of days for the hard ride and hard run and keep the best.
+    let best = null;
+    const fixedHard = S.filter(s => s.day && isHard(s)).map(s => s.day);
+    const cost = days => { let c = 0; days.forEach((d, k) => {
+      if (longs.includes(d)) c += 40;
+      if (q[k].sport === 'run' && near(d, T.longRun) === 1) c += 6;
+      if (q[k].sport === 'bike' && near(d, T.longRide) === 1) c += 6;
+      if (near(d, T.longRide) === 1) c += 2; if (near(d, T.longRun) === 1) c += 2;
+      if (idx(d) === 0) c += 1;
+    }); return c; };
+    const longOf = { bike: T.longRide, run: T.longRun };
+    const legal = days => { if (days.some((d, k) => d === longOf[q[k].sport])) return false; const h = fixedHard.concat(days.filter((d, k) => q[k].hard > 0 || q[k].type === 'test')); return h.every((a, x) => h.every((b, y) => x === y || near(a, b) > 1)); };
+    const pairs = q.length === 2 ? T.days.flatMap(a => T.days.map(b => [a, b])) : q.length === 1 ? T.days.map(a => [a]) : [[]];
+    pairs.forEach(d => { if (!legal(d)) return; const c = cost(d); if (!best || c < best.c) best = { c, d }; });
+    if (best) q.forEach((s, k) => at(s, best.d[k]));
+    else { // Not enough spread-out days: keep the hard ride, make the run easy.
+      notes.push('HARD_DAY_DROPPED');
+      const run = q.find(s => s.sport === 'run'), ride = q.find(s => s.sport === 'bike');
+      if (run) { run.hard = 0; run.type = 'easy'; delete run.test; }
+      if (ride) { const ok = T.days.filter(d => d !== T.longRide && fixedHard.every(h => near(h, d) > 1)); if (ok.length) at(ride, ok.sort((a, b) => longs.includes(a) - longs.includes(b))[0]); else { ride.hard = 0; ride.type = 'easy'; delete ride.test; } }
+    }
+    const order = { css: 0, test: 0, easy: 1 };
+    S.filter(s => !s.day).sort((a, b) => (order[a.type] - order[b.type]) || (a.sport === 'swim' ? 0 : 1) - (b.sport === 'swim' ? 0 : 1) || b.min - a.min).forEach(s => {
+      let pick = null;
+      T.days.forEach(d => {
+        const here = on(d), main = here.filter(x => x.type !== 'brick');
+        let c = main.length >= 3 ? 200 : main.length >= 2 ? 60 : main.length * 5;
+        if (here.some(x => x.sport === s.sport)) c += 200;
+        c += T.days.filter(o => near(o, d) === 1 && on(o).some(x => x.sport === s.sport)).length * 4;
+        c += sum(here.map(x => x.min)) / 45; if (longs.includes(d)) c += 3;
+        if (!pick || c < pick.c) pick = { c, d };
+      });
+      if (pick.c >= 200) { s.drop = true; notes.push('SESSION_DROPPED'); } else at(s, pick.d);
+    });
+    for (let k = S.length - 1; k >= 0; k--) if (S[k].drop) S.splice(k, 1);
+    S.sort((a, b) => idx(a.day) - idx(b.day));
+    return notes;
+  }
 
   // Weak swim: more swims. Weak bike: one more ride. Weak run: more run time but no extra run (injury risk).
   function helpWeak(k, share, counts, R, total, stage) {
@@ -164,7 +223,7 @@
       // Brick run-off: extra session, not counted in the rung, but its minutes count as run volume.
       if (sp === 'run' && c.kind === 'load' && R.brickRun[c.stage]) {
         const b = Math.min(R.brickRun[c.stage][c.race], tot * 0.12); tot -= b;
-        S.push({ day: 'Sat', sport: 'run', type: 'brick', min: b, hard: 0 });
+        S.push({ sport: 'run', type: 'brick', min: b, hard: 0 });
       }
       let long = 0; const easyMin = Math.min(R.minEasySessionMin, tot / n * 0.6);
       if (sp !== 'swim') {
@@ -178,21 +237,21 @@
       // Never let the long session squeeze out the quality work that keeps the sport inside its 75-85% band.
       if (sp !== 'swim' && c.kind === 'load') long = Math.min(long, tot - easyMin * (n - 2) - tot * 0.18 / 0.6);
       const rest = tot - long, slots = sp === 'swim' ? n : n - 1;
-      const days = sp === 'swim' ? DAYS.swim[n] : DAYS[sp];
       if (sp === 'swim') {
-        for (let k = 0; k < n; k++) S.push({ day: days[k], sport: sp, type: k < Math.min(2, n) && hard > 0 ? 'css' : 'easy', min: tot / n, hard: k < 2 ? hard / 2 : 0 });
+        for (let k = 0; k < n; k++) S.push({ sport: sp, type: k < Math.min(2, n) && hard > 0 ? 'css' : 'easy', min: tot / n, hard: k < 2 ? hard / 2 : 0 });
       } else {
         // The quality session is longer than an even share so its hard minutes stay within 60% of it.
         const q = slots === 1 ? rest : Math.min(rest * 0.7, long, Math.max(rest / slots, rest - easyMin * (slots - 1)), Math.max(rest / slots * 1.5, Math.min(hard, 75) / 0.6, 40));
         const qHard = Math.min(hard, q * 0.6, sp === 'bike' ? 75 : 60);
         const spill = sp === 'bike' && longRide3 ? Math.min(hard - qHard, long * 0.3) : 0;
-        S.push({ day: days[0], sport: sp, type: 'long', min: long, hard: spill });
-        S.push({ day: days[1], sport: sp, type: 'quality', min: q, hard: qHard });
-        for (let k = 1; k < slots; k++) S.push({ day: days[k + 1], sport: sp, type: 'easy', min: (rest - q) / (slots - 1), hard: 0 });
+        S.push({ sport: sp, type: 'long', min: long, hard: spill });
+        S.push({ sport: sp, type: 'quality', min: q, hard: qHard });
+        for (let k = 1; k < slots; k++) S.push({ sport: sp, type: 'easy', min: (rest - q) / (slots - 1), hard: 0 });
       }
     });
     if (c.test) S.forEach(s => { if (s.type === 'quality') { s.type = 'test'; s.test = s.sport === 'bike' ? 'FTP' : 'run threshold'; } });
-    if (c.test) { const f = S.find(s => s.sport === 'swim' && s.day === 'Fri'); f.type = 'test'; f.test = 'CSS'; }
+    if (c.test) { const f = S.filter(s => s.sport === 'swim')[1]; f.type = 'test'; f.test = 'CSS'; }
+    const notes = place(S, c.T);
     const modShare = I.moderateShareOfHard[c.race][c.stage];
     S.forEach(s => { s.min = Math.max(5, Math.round(s.min)); s.hard = Math.round(s.hard); });
     const by = sp => S.filter(s => s.sport === sp), low = a => 1 - sum(a.map(s => s.hard)) / sum(a.map(s => s.min));
@@ -201,14 +260,14 @@
       counts: { swim: counts[0], bike: counts[1], run: counts[2] }, strength: R.strengthPerWeek[c.stage], test: !!c.test,
       low: { total: low(S), swim: low(by('swim')), bike: low(by('bike')), run: low(by('run')) },
       hardMinutes: hardMin, moderateMinutes: Math.round(hardMin * modShare), highMinutes: hardMin - Math.round(hardMin * modShare),
-      longRide: S.find(s => s.sport === 'bike' && s.type === 'long').min, longRun: S.find(s => s.sport === 'run' && s.type === 'long').min, sessions: S };
+      longRide: S.find(s => s.sport === 'bike' && s.type === 'long').min, longRun: S.find(s => s.sport === 'run' && s.type === 'long').min, notes, sessions: S };
   }
 
   // Race week: short, sharp, nothing long. Counted back from race day.
   function raceWeek(c, R) {
     const D = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'], k = Math.min(R.raceWeekScale[c.race], c.hours * 60 / 140);
     const S = [[5, 'bike', 'openers', 50, 8], [4, 'swim', 'openers', 30, 5], [3, 'run', 'openers', 30, 5], [1, 'bike', 'shakeout', 20, 2], [1, 'run', 'shakeout', 10, 1]]
-      .filter(x => c.raceDow - x[0] >= 0).map(x => ({ day: D[c.raceDow - x[0]], sport: x[1], type: x[2], min: r5(x[3] * k), hard: x[4] }));
+      .filter(x => c.raceDow - x[0] >= 0 && (x[0] === 1 || c.T.days.includes(D[c.raceDow - x[0]]))).map(x => ({ day: D[c.raceDow - x[0]], sport: x[1], type: x[2], min: r5(x[3] * k), hard: x[4] }));
     const min = sum(S.map(s => s.min)), hard = sum(S.map(s => s.hard)), n = sp => S.filter(s => s.sport === sp).length;
     const lo = sp => { const a = S.filter(s => s.sport === sp); return a.length ? 1 - sum(a.map(s => s.hard)) / sum(a.map(s => s.min)) : 1; };
     S.push({ day: D[c.raceDow], sport: 'race', type: 'race', min: 0, hard: 0 });
@@ -243,6 +302,6 @@
     }
     return { metric: 'rpe', max: 4 };
   }
-  const api = { generate, rideTarget, scoreAthlete, weakSport, midweek, lowCeiling, layout };
+  const api = { generate, trainingDays, rideTarget, scoreAthlete, weakSport, midweek, lowCeiling, layout };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.TriathlonEngine = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -37,7 +37,7 @@ for (const cur of [undefined,3,6,10,15]) for (const who of [null,'swim','bike','
     if (!k.raceWeek) {
     const hd = O.map(d => k.sessions.filter(s => s.day === d && s.sport !== 'swim' && s.hard > 0));
     ck(hd.filter(h => h.length).length <= R.intensity.maxHardDays[k.stage], 'hard day cap', x);
-    hd.forEach((h, d) => { ck(h.length < 2, 'no hard bike+run same day', x); ck(!(h.length && d < 6 && hd[d + 1].length), 'no back-to-back hard days', x); });
+    hd.forEach((h, d) => { ck(h.length < 2, 'no hard bike+run same day', x); ck(!(h.length && hd[(d + 1) % 7].length), 'no back-to-back hard days', x); });
     }
     ck(O.some(d => !k.sessions.some(s => s.day === d)), 'one rest day', x);
     if (k.raceWeek) { const r = k.sessions.find(s => s.type === 'race'); ck(r && k.sessions.every(s => s.min <= 60), 'race week is short', x); }
@@ -46,6 +46,26 @@ for (const cur of [undefined,3,6,10,15]) for (const who of [null,'swim','bike','
   const T = P.weeks.slice(-R.taperWeeks[raceType]); T.forEach((k, i) => i && ck(k.hours < T[i-1].hours, 'taper falls weekly', c));
   const top = Math.max(...P.weeks.map(k => k.hours)); if (!P.flags.some(f => f.code === 'SHORT_NOTICE')) ck(P.weeks.filter(k => k.hours >= top * 0.9).length >= 2, 'peak held 2+ weeks', c);
 }
+// Chosen days: every long-day pair the wizard allows, with 4 to 7 training days.
+let dn = 0;
+for (const level of ['beginner','intermediate','advanced']) for (const raceType of ['sprint','ironman']) for (const lr of O) for (const lb of O) {
+  const gap = Math.min(Math.abs(O.indexOf(lr) - O.indexOf(lb)), 7 - Math.abs(O.indexOf(lr) - O.indexOf(lb))); if (gap < 1) continue;
+  for (const off of [[], ['Mon'], ['Fri'], ['Mon','Fri'], ['Tue','Thu'], ['Mon','Wed','Fri']]) {
+    const days = O.filter(d => !off.includes(d) || d === lr || d === lb);
+    const P = E.generate({ raceType, level, goal: 'pr', raceDate: '2027-06-20', startDate: start, days, longRideDay: lb, longRunDay: lr }, R); dn++;
+    P.weeks.forEach(k => { const x = `${level} ${raceType} run ${lr} ride ${lb} off ${off} wk${k.week}`;
+      if (k.raceWeek) return;
+      ck(k.sessions.every(s => days.includes(s.day)), 'only chosen days', x);
+      ck(O.some(d => !k.sessions.some(s => s.day === d)), 'one rest day', x);
+      ck(k.sessions.find(s => s.sport === 'bike' && s.type === 'long').day === lb && k.sessions.find(s => s.sport === 'run' && s.type === 'long').day === lr, 'long days honoured', x);
+      const hd = O.map(d => k.sessions.filter(s => s.day === d && s.sport !== 'swim' && s.hard > 0));
+      hd.forEach((h, d) => { ck(h.length < 2, 'no hard bike+run same day', x); ck(!(h.length && hd[(d + 1) % 7].length), 'no back-to-back hard days', x); });
+      O.forEach(d => { const by = k.sessions.filter(s => s.day === d && s.type !== 'brick').map(s => s.sport); ck(new Set(by).size === by.length, 'one session per sport per day', x); ck(by.length <= 3, 'at most 3 sessions a day', x); });
+      if (off.length <= 1) ck(!k.notes.length && k.low.total <= 0.9, 'nothing dropped with 6+ days', x + ' ' + k.notes);
+    });
+  }
+}
+console.log(dn + ' day-choice plans');
 for (let k = 4; k < 40; k++) for (const cy of [3,4]) A.strictEqual(E.layout(k, cy).length, k);
 const P = E.generate({ raceType:'ironman', level:'intermediate', goal:'pr', currentWeeklyHours:10, raceDate:'2027-09-12', startDate:'2027-01-04', age:30 }, R);
 const wk = P.weeks.find(k => k.stage === 'peak' && k.kind === 'load');
@@ -67,6 +87,3 @@ for (const race of Object.keys(R.taperWeeks)) for (const g of ['finish', 'get_fa
 console.log(n + ' plans'); for (const [r, v] of Object.entries(fails)) console.log('FAIL', r, v.length, v[0], '|', v[v.length-1]);
 if (Object.keys(fails).length) process.exit(1); console.log('all rules hold');
 
-// Guard: stays unconnected until a deliberate PR changes this.
-const html = require('fs').readFileSync(require('path').join(__dirname, '../index.html'), 'utf8');
-A(!html.includes('triathlon-engine.js'), 'triathlon engine must not be loaded by the live app yet');
