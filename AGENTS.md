@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Shared instructions for every coding agent on this repo (Codex, Claude, anything else). `CLAUDE.md` imports this file, so there is one source of truth. If you change how agents should work here, change it in this file.
+Shared instructions for every coding agent on this repo. Claude is the only agent in use (Codex was retired in December 2026). `CLAUDE.md` imports this file, so there is one source of truth. If you change how agents should work here, change it in this file.
 
 Owner: Chase (cezernich). He reviews and merges every PR.
 
@@ -53,11 +53,11 @@ Read `docs/CODE_REVIEW_2026-11-09.md` for the full picture. The short version:
 
 ## 6. How agents work here
 
-- **Never commit to `main`.** One branch per task: `claude/<short-topic>` or `codex/<short-topic>`. Open a PR into `main`.
+- **Never commit to `main`.** One branch per task: `claude/<short-topic>`. Open a PR into `main`.
 - **One agent per branch.** Don't push to another agent's branch. To suggest a change on someone else's PR, leave a review comment.
 - **Small PRs.** One concern per PR. A security fix, a refactor, and a feature are three PRs.
 - **The PR description is the handoff.** Fill in the template: what changed, why, how you tested it, what you did not do, open questions. The reviewing agent has no other context.
-- **Independent review:** every PR gets reviewed by the agent that did not write it (Codex reviews Claude's PRs, Claude reviews Codex's). The reviewer checks the diff against section 7 and the review doc, runs `npm test`, and leaves findings as PR review comments, not new commits.
+- **Review:** before asking the owner to merge, do a separate review pass of the finished diff, ideally in a fresh session that did not write it. The review checks the diff against section 7 and the review doc, runs `npm test`, and records what it found in the PR.
 - Don't reformat files you aren't otherwise changing. Diffs must be readable.
 - Don't delete specs or docs without saying so in the PR.
 
