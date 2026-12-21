@@ -4,7 +4,7 @@
 ## Why
 
 ## Author
-<!-- claude / codex / chase -->
+<!-- claude / chase -->
 
 ## How it was tested
 - [ ] `npm test` passes
