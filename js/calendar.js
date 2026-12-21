@@ -2185,8 +2185,8 @@ function buildAiIntervalsList(session, type) {
                 : (effortToZone[iv.effort] || 2);
     const zones = _getIntervalZones(iv.sport);
     const zData = zone && zones ? zones[`z${zone}`] : null;
-    // A step can carry its own target (triathlon plans); otherwise use the app-wide zone table.
-    const zoneLabel = step.target || (zData ? (zData.paceRange || zData.wattRange || null) : null);
+    // An interval can carry its own target (triathlon plans); otherwise use the app-wide zone table.
+    const zoneLabel = iv.target || (zData ? (zData.paceRange || zData.wattRange || null) : null);
     let reps  = iv.reps || 1;
     let perRepDur = iv.duration;
     // Fix legacy ladder data: "ladder" is not a per-rep duration — show as single set
