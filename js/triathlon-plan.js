@@ -59,10 +59,23 @@
     warm: { swim: 'Easy swimming with a few drills', bike: 'Easy spin, build cadence gradually', run: 'Easy jog, loosen up' },
     easy: { swim: 'Smooth, relaxed swimming', bike: 'Steady and easy. You should be able to talk.', run: 'Easy, conversational pace' },
     cool: { swim: 'Easy swimming', bike: 'Easy spin', run: 'Easy jog or walk' },
-    3: { swim: 'Strong and controlled, a little slower than CSS', bike: 'Moderate: strong but controlled', run: 'Moderate: comfortably hard' },
+    3: { swim: 'Steady: strong and controlled, a little slower than CSS', bike: 'Steady: strong but controlled', run: 'Steady: comfortably hard' },
     4: { swim: 'CSS pace', bike: 'Threshold: hard but repeatable', run: 'Threshold: hard but repeatable' },
     5: { swim: 'Faster than CSS', bike: 'Very hard, hold form', run: 'Very hard, hold form' },
   };
+  // Target numbers for a zone, from the athlete's own zones. Empty when that sport hasn't been tested.
+  const clock = sec => Math.floor(sec / 60) + ':' + pad(Math.round(sec % 60));
+  function targetText(Z, sport, zone) {
+    const b = Z && Z[sport] && Z[sport][zone - 1];
+    if (!b) return '';
+    if (sport === 'bike') return b.hi == null ? `over ${b.lo - 1} W` : b.lo == null ? `under ${b.hi} W` : `${b.lo}-${b.hi} W`;
+    const u = sport === 'run' ? '/mi' : '/100m'; // pace: lo is the slower edge, and Z1 and Z6 are open-ended
+    return b.lo == null ? `slower than ${clock(b.hi)}${u}` : b.hi == null ? `faster than ${clock(b.lo)}${u}` : `${clock(b.hi)}-${clock(b.lo)}${u}`;
+  }
+  // Adds each step's target. The calendar shows it next to the zone.
+  const withTargets = (steps, sport, Z) => Z ? steps.map(x => { const t = x.zone && targetText(Z, sport, x.zone); return t ? Object.assign({}, x, { target: t }) : x; }) : steps;
+  function zonesFor(race) { return root.TriathlonEngine.zones((race.triInputs || {}).athlete || readAthlete(), root.TRIATHLON_RULES); }
+
   function reps(total, len, rest, zone, sport) {
     const n = Math.max(1, Math.round(total / len)), each = Math.max(1, Math.round(total / n));
     return Object.assign({ type: 'main', duration: each, zone, label: TEXT[zone][sport] }, n > 1 ? { reps: n, rest } : {});
@@ -107,14 +120,14 @@
   const PHASE = { maintenance: 'Maintenance', build: 'Build', peak: 'Peak', taper: 'Taper' };
   function entriesFor(race, built) {
     const from = [today(), (race.triInputs || {}).startDate || today()].sort()[1], out = [];
-    const lifts = Math.max(0, parseInt((race.triInputs || {}).strengthPerWeek, 10) || 0); let liftNo = 0;
+    const lifts = Math.max(0, parseInt((race.triInputs || {}).strengthPerWeek, 10) || 0), Z = zonesFor(race); let liftNo = 0;
     built.weeks.forEach(k => {
       const share = k.hardMinutes ? k.moderateMinutes / k.hardMinutes : 1, phase = k.raceWeek ? 'Race Week' : PHASE[k.phase];
       const base = (day, n) => ({ id: `steady-${race.id}-${addDays(k.start, DAYS.indexOf(day))}-${n}`, date: addDays(k.start, DAYS.indexOf(day)), raceId: race.id, planId: 'steady-' + race.id, source: 'onboarding_v2', planEngine: ENGINE, rulesVersion: built.rulesVersion, phase, weekNumber: k.week });
       k.sessions.filter(s => s.type !== 'race').forEach(s => {
         const e = base(s.day, s.sport + '-' + s.type);
         const w = workout(s, share);
-        Object.assign(e, { type: SPORT[s.sport][1], discipline: s.sport, load: w.load, sessionName: w.name, duration: w.duration, templateWorkout: { name: w.name, duration: w.duration, steps: w.steps } });
+        Object.assign(e, { type: SPORT[s.sport][1], discipline: s.sport, load: w.load, sessionName: w.name, duration: w.duration, templateWorkout: { name: w.name, duration: w.duration, steps: withTargets(w.steps, s.sport, Z) } });
         if (s.trip) e.trip = s.trip;
         if (w.test) { e.isThresholdTest = true; e.thresholdTestType = w.test; }
         out.push(e);
@@ -165,6 +178,18 @@
     const races = secondaryRaces(race).filter(r => r.date >= now).map(r => [r.date, r.name || 'Race', `${nice(r.date)} · Easier before and after`]);
     return trips.concat(races).sort((a, b) => a[0] < b[0] ? -1 : 1).map(r => `<div class="ob-v2-week-day-row"><div class="ob-v2-week-day-label" style="min-width:104px">${esc(r[1])}</div><div class="ob-v2-week-day-workouts">${esc(r[2])}</div></div>`).join('');
   }
+  // Race-day pacing for this race and level, in the athlete's own numbers when they have them.
+  function raceTargetsHtml(race, p) {
+    const E = root.TriathlonEngine, R = root.TRIATHLON_RULES, a = (race.triInputs || {}).athlete || readAthlete();
+    const t = E.raceTargets(race.type, p.input.level, a, R), Z = E.zones(a, R);
+    if (!t) return '';
+    const zn = r => r[0] === r[1] ? 'Z' + r[0] : `Z${r[0]}-${r[1]}`, pct = x => Math.round(x * 100);
+    const pace = (s, r) => { const b = Z[s]; return b ? ` (${clock(b[r[1] - 1].hi)}-${clock(b[r[0] - 1].lo)}${s === 'run' ? '/mi' : '/100m'})` : ''; };
+    const lines = [`Swim ${zn(t.swim.zones)}${pace('swim', t.swim.zones)}`,
+      `Bike ${pct(t.bike.pctFtp[0])}-${pct(t.bike.pctFtp[1])}% of FTP${t.bike.watts ? ` (${t.bike.watts[0]}-${t.bike.watts[1]} W)` : ''}`,
+      `Run ${zn(t.run.zones)}${pace('run', t.run.zones)}`];
+    return `<div class="ob-v2-section-label">Race-day targets</div><p class="ob-v2-subtitle">${lines.map(esc).join('. ')}. Your zones update after each test.</p>`;
+  }
   function previewHtml(race) {
     const p = plan(race), load = p.weeks.filter(k => k.kind === 'load'), top = load.reduce((a, k) => k.hours >= a.hours ? k : a, load[0]);
     const row = ph => { const w = p.weeks.filter(k => k.phase === ph); if (!w.length) return ''; const h = w.filter(k => k.kind !== 'recovery' && !k.raceWeek).map(k => k.hours); const lo = Math.min(...h), hi = Math.max(...h);
@@ -174,6 +199,7 @@
     return '<div class="ob-v2-section-label">Your plan at a glance</div><div class="ob-v2-week-preview">' + Object.keys(PHASE).map(row).join('') + '</div>' +
       `<p class="ob-v2-subtitle">Biggest week: ${top.hours} hours. Longest ride: ${hm(Math.max(...p.weeks.map(k => k.longRide)))}. Longest run: ${hm(Math.max(...p.weeks.map(k => k.longRun)))}. About 80% of your training is easy, and every third or fourth week is lighter.</p>` +
       `<p class="ob-v2-subtitle">Your level: ${esc(p.input.level)}. ` + ['swim', 'bike', 'run'].map(k => name[k] + ' ' + (s[k] == null ? 'not tested yet' : s[k] + '/99')).join(', ') + '.' + (p.weakSport ? ` ${name[p.weakSport.sport]} gets extra attention because it trails your other sports.` : '') + '</p>' +
+      raceTargetsHtml(race, p) +
       (p.weeks.some(k => k.tripDays || k.bRace) ? '<div class="ob-v2-section-label">Planned around</div><div class="ob-v2-week-preview">' + aroundHtml(race) + '</div>' : '') +
       flags.map(f => `<div class="ob-v2-callout ob-v2-callout--warning">${esc(f)}</div>`).join('') +
       `<div class="ob-v2-section-label">Week 1 · ${p.weeks[0].hours} hours</div>` + weekHtml(p.weeks[0]) + `<div class="ob-v2-section-label">Biggest week · ${top.hours} hours</div>` + weekHtml(top);
@@ -184,6 +210,6 @@
     return out;
   }
 
-  const api = { ENGINE, enabled, isTriathlon, handles, readAthlete, plan, workout, stepMin, entriesFor, raceEntry, replacement, previewHtml, sampleSchedule, today, defaultDays, LEVEL, esc, nice };
+  const api = { ENGINE, enabled, isTriathlon, handles, readAthlete, plan, workout, stepMin, entriesFor, raceEntry, replacement, previewHtml, sampleSchedule, today, defaultDays, targetText, zonesFor, LEVEL, esc, nice };
   root.TriathlonPlan = api; if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

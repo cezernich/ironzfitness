@@ -1,4 +1,4 @@
-# IronZ triathlon method, v1.2.0
+# IronZ triathlon method, v1.3.0
 
 **Status: approved by the owner on 2026-12-21. Connected for admin accounts only.** Everyone else still gets triathlon plans from `js/planner.js` and the master spec. It must not open to other users until injury and illness changes are built.
 
@@ -206,15 +206,51 @@ The trip and B race numbers are proposed coaching values to check against real a
 - Brick runs come off the long ride in late build and peak. Their minutes count as run volume.
 - Race week has short openers only.
 
+## Zones
+
+Six zones, with the same names in every sport. Each sport's zones come from one test: FTP for the bike, threshold pace for the run, and CSS for the swim. Run threshold pace comes from a threshold test, or from a 5K time (5K pace x 1.06).
+
+| Zone | Name | Bike, % of FTP | Run, % of threshold pace* | Swim, % of CSS pace* | Heart rate, % of threshold HR (run / bike) |
+|---|---|---|---|---|---|
+| Z1 | Recovery | Under 55 | Slower than 129 | Slower than 112 | Under 85 / under 81 |
+| Z2 | Easy | 55 to 75 | 114 to 129 | 106 to 112 | 85 to 89 / 81 to 89 |
+| Z3 | Steady | 76 to 90 | 106 to 113 | 103 to 105 | 90 to 94 / 90 to 93 |
+| Z4 | Threshold | 91 to 105 | 99 to 105 | 98 to 102 | 95 to 99 / 94 to 99 |
+| Z5 | Hard | 106 to 120 | 90 to 98 | 94 to 97 | 100 and up |
+| Z6 | Max | Over 120 | Faster than 90 | Faster than 94 | None. Heart rate is too slow to show it. |
+
+*Pace is time per mile or per 100, so a bigger number is slower.
+
+- **Bike** uses the standard power ranges, so they match power meters and other apps.
+- **Run and heart rate** follow Joe Friel's published zones, with his top zones merged into Z5 and his fastest pace zone used as Z6.
+- **Swim** is IronZ's own proposal and is the least proven. Check it against real swims.
+- **Z6** is short all-out work, about 10 to 30 seconds with full recovery. A few strides don't make a day hard.
+- Every workout step shows the athlete's own numbers when they have tested that sport. Without a test, steps use the zone name and feel.
+
 ## Deciding easy or hard
+
+The easy line is the top of Z2. Z1 and Z2 count toward the easy 80%. Z3 to Z5 count toward the hard 20%. Workouts aim for the middle of Z2, because the top of Z2 is where easy days drift too hard.
 
 | Sport | First choice | Fallback | Easy means at or below |
 |---|---|---|---|
-| Swim | Pace | Effort | 91% of CSS speed |
-| Bike | Power | Heart rate | 80% of FTP |
-| Run | Pace | Heart rate | 87% of threshold speed |
+| Swim | Pace | Effort | 106% of CSS pace |
+| Bike | Power | Heart rate | 75% of FTP |
+| Run | Pace | Heart rate | 114% of threshold pace |
 
-Heart rate line: 90% of threshold heart rate when known, otherwise 78% of max heart rate. With neither, use effort (4 out of 10 or less).
+Heart rate line: the top of Z2 (89% of threshold heart rate) when known, otherwise 78% of max heart rate. With neither, use effort (4 out of 10 or less).
+
+## Race-day targets
+
+| Race | Bike, % of FTP (beginner / intermediate / advanced) | Run | Swim |
+|---|---|---|---|
+| Ironman | 65-70 / 68-73 / 72-77 | Z2 / Z2 / Z2-3 | Z2 / Z2-3 / Z3 |
+| 70.3 | 72-77 / 75-80 / 78-84 | Z2-3 / Z3 / Z3 | Z2-3 / Z3 / Z3-4 |
+| Olympic | 83-88 / 85-90 / 88-94 | Z3-4 / Z4 / Z4 | Z3-4 / Z4 / Z4 |
+| Sprint | 90-95 / 92-98 / 95-102 | Z4 / Z4-5 / Z4-5 | Z4 / Z4-5 / Z4-5 |
+
+- Bike targets follow published age-group pacing. Most age-group Ironman rides land around 65 to 75% of FTP, so an Ironman bike is upper Z2 for almost everyone.
+- Run and swim targets are coaching values to check against real races.
+- The plan preview shows them in the athlete's own numbers.
 
 ## Midweek check
 

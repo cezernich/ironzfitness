@@ -2065,7 +2065,8 @@ function buildStepsList(session, discipline) {
         if (runZones && runZones[`z${step.zone}`]) zData = runZones[`z${step.zone}`];
       } catch {}
     }
-    const zoneLabel = zData ? (zData.paceRange || zData.wattRange || null) : null;
+    // A step can carry its own target (triathlon plans); otherwise use the app-wide zone table.
+    const zoneLabel = step.target || (zData ? (zData.paceRange || zData.wattRange || null) : null);
     const stepCls = isT1 ? "session-step--transition" : `session-step--z${step.zone}`;
     const discTag = brickDisc
       ? `<span class="seg-disc-tag seg-disc-${brickDisc}">${brickDisc === "bike" ? "Bike" : "Run"}</span> `
@@ -2193,7 +2194,8 @@ function buildAiIntervalsList(session, type) {
                 : (effortToZone[iv.effort] || 2);
     const zones = _getIntervalZones(iv.sport);
     const zData = zone && zones ? zones[`z${zone}`] : null;
-    const zoneLabel = zData ? (zData.paceRange || zData.wattRange || null) : null;
+    // A step can carry its own target (triathlon plans); otherwise use the app-wide zone table.
+    const zoneLabel = step.target || (zData ? (zData.paceRange || zData.wattRange || null) : null);
     let reps  = iv.reps || 1;
     let perRepDur = iv.duration;
     // Fix legacy ladder data: "ladder" is not a per-rep duration — show as single set

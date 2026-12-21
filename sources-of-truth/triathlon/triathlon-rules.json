@@ -1,5 +1,5 @@
 {
-  "id": "ironz-triathlon", "version": "1.2.0", "status": "approved 2026-12-21; connected for admin accounts only",
+  "id": "ironz-triathlon", "version": "1.3.0", "status": "approved 2026-12-21; connected for admin accounts only",
   "phases": ["maintenance", "build", "peak", "taper"],
   "planWeeks": {
     "_note": "TRI-LEN-001. Build + peak + taper. Always 12 to 24. Less experience = longer ramp.",
@@ -47,11 +47,42 @@
     },
     "maxHardDays": { "maintenance": 2, "buildEarly": 2, "buildLate": 3, "peak": 3, "taper": 2 }
   },
-  "lowCeiling": {
-    "_note": "TRI-ZONE-001. Above this = counts toward the 20%.",
-    "bikePctFtp": 0.8, "runPctThresholdSpeed": 0.87, "swimPctCssSpeed": 0.91, "hrPctLthr": 0.9, "hrPctMax": 0.78,
-    "metricOrder": { "swim": ["pace"], "bike": ["power","hr"], "run": ["pace","hr"] }
+  "zones": {
+    "_note": "TRI-ZONE-002. IronZ zones, approved 2026-12-21. Z1 Recovery, Z2 Easy, Z3 Steady, Z4 Threshold, Z5 Hard, Z6 Max. Each list is the boundary between one zone and the next, Z1/Z2 first. Bike: share of FTP (standard power ranges). Run: share of threshold pace as time per mile, so bigger = slower. Swim: share of CSS pace as time per 100. Heart rate: share of threshold heart rate, Z1 to Z5 only.",
+    "names": ["Recovery", "Easy", "Steady", "Threshold", "Hard", "Max"],
+    "bikePctFtp": [0.55, 0.75, 0.90, 1.05, 1.20],
+    "runPctThresholdPace": [1.29, 1.14, 1.06, 0.99, 0.90],
+    "swimPctCssPace": [1.12, 1.06, 1.03, 0.98, 0.94],
+    "hrPctLthr": { "run": [0.85, 0.90, 0.95, 1.00], "bike": [0.81, 0.90, 0.94, 1.00] },
+    "thresholdPaceOver5k": 1.06
   },
+  "lowCeiling": {
+    "_note": "TRI-ZONE-001. Above the top of Z2 counts toward the 20%. Power, pace and LTHR lines come from zones. Max HR is the fallback when nothing else is known.",
+    "hrPctMax": 0.78,
+    "metricOrder": { "swim": ["pace"], "bike": ["power", "hr"], "run": ["pace", "hr"] }
+  },
+  "raceTargets": {
+    "_note": "TRI-RACE-001. Race-day pacing by level. Bike: share of FTP. Swim and run: lowest and highest zone. Coaching values to check against real races.",
+    "bikePctFtp": {
+      "sprint": { "beginner": [0.90, 0.95], "intermediate": [0.92, 0.98], "advanced": [0.95, 1.02] },
+      "olympic": { "beginner": [0.83, 0.88], "intermediate": [0.85, 0.90], "advanced": [0.88, 0.94] },
+      "halfIronman": { "beginner": [0.72, 0.77], "intermediate": [0.75, 0.80], "advanced": [0.78, 0.84] },
+      "ironman": { "beginner": [0.65, 0.70], "intermediate": [0.68, 0.73], "advanced": [0.72, 0.77] }
+    },
+    "runZones": {
+      "sprint": { "beginner": [4, 4], "intermediate": [4, 5], "advanced": [4, 5] },
+      "olympic": { "beginner": [3, 4], "intermediate": [4, 4], "advanced": [4, 4] },
+      "halfIronman": { "beginner": [2, 3], "intermediate": [3, 3], "advanced": [3, 3] },
+      "ironman": { "beginner": [2, 2], "intermediate": [2, 2], "advanced": [2, 3] }
+    },
+    "swimZones": {
+      "sprint": { "beginner": [4, 4], "intermediate": [4, 5], "advanced": [4, 5] },
+      "olympic": { "beginner": [3, 4], "intermediate": [4, 4], "advanced": [4, 4] },
+      "halfIronman": { "beginner": [2, 3], "intermediate": [3, 3], "advanced": [3, 4] },
+      "ironman": { "beginner": [2, 2], "intermediate": [2, 3], "advanced": [3, 3] }
+    }
+  },
+
   "longSession": {
     "_note": "TRI-LONG-001. Minutes. Share cap depends on how many sessions that sport has.",
     "bikeCap": { "sprint": { "beginner": 75, "intermediate": 90, "advanced": 120 }, "olympic": { "beginner": 120, "intermediate": 150, "advanced": 180 }, "halfIronman": { "beginner": 180, "intermediate": 210, "advanced": 240 }, "ironman": { "beginner": 300, "intermediate": 330, "advanced": 360 } },
