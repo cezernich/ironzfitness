@@ -43,17 +43,17 @@
   const secondaryRaces = race => read('events', []).filter(e => e && e.id !== race.id && e.date && e.date !== race.date && String(e.priority || 'A').toUpperCase() === 'B').map(e => ({ date: e.date, type: e.type, name: e.name }));
 
   function plan(race) {
-    if (!root.TriathlonEngine || !root.TRIATHLON_RULES) throw new Error('The triathlon planner did not load. Reload the app and try again.');
+    if (!root.TriathlonEngine || !root.TRIATHLON_RULES || !root.TriathlonWorkouts) throw new Error('The triathlon planner did not load. Reload the app and try again.');
     const i = race.triInputs || {};
-    return root.TriathlonEngine.generate({
+    return root.TriathlonWorkouts.planRuns(root.TriathlonEngine.generate({
       raceType: race.type, raceDate: race.date, goal: race.goal || 'get_faster', startDate: i.startDate || today(),
       currentWeeklyHours: i.weeklyHours, currentBySport: i.bySport, breaks: i.timeOff, bRaces: secondaryRaces(race), recentLongRide: i.longRideMin, recentLongRun: i.longRunMin, maxWeeklyHours: i.maxHours,
       days: i.days, longRideDay: i.longRideDay, longRunDay: i.longRunDay, athlete: i.athlete || readAthlete(),
-    }, root.TRIATHLON_RULES);
+    }, root.TRIATHLON_RULES), root.TRIATHLON_RULES);
   }
 
   // ---- Workouts ----
-  // Basic but correct sets: total time and hard minutes always match the plan. Richer sets come later.
+  // Runs use the named workouts in js/triathlon-workouts.js. Swim and bike still use basic sets: total time and hard minutes match the plan.
   const SPORT = { swim: ['Swim', 'swimming'], bike: ['Ride', 'cycling'], run: ['Run', 'running'] };
   const TEXT = {
     warm: { swim: 'Easy swimming with a few drills', bike: 'Easy spin, build cadence gradually', run: 'Easy jog, loosen up' },
@@ -73,7 +73,7 @@
     return b.lo == null ? `slower than ${clock(b.hi)}${u}` : b.hi == null ? `faster than ${clock(b.lo)}${u}` : `${clock(b.hi)}-${clock(b.lo)}${u}`;
   }
   // Adds each step's target. The calendar shows it next to the zone.
-  const withTargets = (steps, sport, Z) => Z ? steps.map(x => { const t = x.zone && targetText(Z, sport, x.zone); return t ? Object.assign({}, x, { target: t }) : x; }) : steps;
+  const withTargets = (steps, sport, Z) => Z ? steps.map(x => { const t = x.zone && !x.byFeel && targetText(Z, sport, x.zone); return t ? Object.assign({}, x, { target: t }) : x; }) : steps;
   function zonesFor(race) { return root.TriathlonEngine.zones((race.triInputs || {}).athlete || readAthlete(), root.TRIATHLON_RULES); }
 
   function reps(total, len, rest, zone, sport) {
@@ -92,8 +92,9 @@
       if (t) return { name: t.name, duration: t.duration, steps: t.steps, load: 'test', test: { swim: 'SWIM_CSS', bike: 'BIKE_FTP_20', run: 'RUN_5K_TT' }[sp] };
     }
     if (s.type === 'openers' || s.type === 'shakeout') return { name: (s.type === 'openers' ? 'Race Week ' : 'Shakeout ') + noun, duration: s.min, load: 'easy', steps: easySteps(sp, s.min).map(x => x.zone === 2 && s.type === 'openers' ? Object.assign({}, x, { label: TEXT.easy[sp] + ' Add 4 short pickups of 30 seconds.' }) : x) };
-    const kind = s.type === 'long' ? 'Long ' + noun : s.type === 'brick' ? 'Run Off the Bike' : 'Easy ' + noun;
-    if (!s.hard || s.hard < 5) return { name: kind, duration: s.min, load: s.type === 'long' ? 'long' : 'easy', steps: easySteps(sp, s.min) };
+    if (s.workout) return { name: s.workout.name, duration: s.min, steps: s.workout.steps, load: s.workout.load };
+    const kind = s.type === 'long' ? 'Long ' + noun : s.type === 'brick' ? 'Run Off the Bike' : 'Easy ' + noun + (s.strides ? ' with Strides' : '');
+    if (!s.hard || s.hard < 5) return { name: kind, duration: s.min, load: s.type === 'long' ? 'long' : 'easy', steps: sp === 'run' ? root.TriathlonWorkouts.easyRun(s, root.TRIATHLON_RULES) : easySteps(sp, s.min) };
     let mod = Math.round(s.hard * (s.type === 'long' ? 1 : moderateShare)), high = s.hard - mod;
     if (high < 6) { mod = s.hard; high = 0; } else if (mod < 8) { high = s.hard; mod = 0; }
     const L = { swim: { m: 5, r: 0.5 }, bike: { m: 15, r: 3 }, run: { m: 10, r: 2 } }[sp];
@@ -122,7 +123,7 @@
     const from = [today(), (race.triInputs || {}).startDate || today()].sort()[1], out = [];
     const lifts = Math.max(0, parseInt((race.triInputs || {}).strengthPerWeek, 10) || 0), Z = zonesFor(race); let liftNo = 0;
     built.weeks.forEach(k => {
-      const share = k.hardMinutes ? k.moderateMinutes / k.hardMinutes : 1, phase = k.raceWeek ? 'Race Week' : PHASE[k.phase];
+      const share = k.moderateShare, phase = k.raceWeek ? 'Race Week' : PHASE[k.phase];
       const base = (day, n) => ({ id: `steady-${race.id}-${addDays(k.start, DAYS.indexOf(day))}-${n}`, date: addDays(k.start, DAYS.indexOf(day)), raceId: race.id, planId: 'steady-' + race.id, source: 'onboarding_v2', planEngine: ENGINE, rulesVersion: built.rulesVersion, phase, weekNumber: k.week });
       k.sessions.filter(s => s.type !== 'race').forEach(s => {
         const e = base(s.day, s.sport + '-' + s.type);
@@ -159,7 +160,7 @@
   // ---- Preview ----
   const hm = m => Math.floor(m / 60) + ':' + pad(Math.round(m % 60)), esc = v => String(v).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   function weekHtml(k) {
-    const share = k.hardMinutes ? k.moderateMinutes / k.hardMinutes : 1;
+    const share = k.moderateShare;
     return '<div class="ob-v2-week-preview">' + DAYS.map(d => {
       const list = k.sessions.filter(s => s.day === d);
       const chips = list.map(s => s.type === 'race' ? '<div class="ob-v2-mini-wk ob-v2-mini-race">RACE DAY</div>' : (w => `<div class="ob-v2-mini-wk ob-v2-mini-${s.sport}">${esc(w.name)} · ${w.duration} min</div>`)(workout(s, share))).join('');

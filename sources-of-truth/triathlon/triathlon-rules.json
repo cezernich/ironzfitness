@@ -1,5 +1,5 @@
 {
-  "id": "ironz-triathlon", "version": "1.3.0", "status": "approved 2026-12-21; connected for admin accounts only",
+  "id": "ironz-triathlon", "version": "1.4.0", "status": "approved 2026-12-21; connected for admin accounts only",
   "phases": ["maintenance", "build", "peak", "taper"],
   "planWeeks": {
     "_note": "TRI-LEN-001. Build + peak + taper. Always 12 to 24. Less experience = longer ramp.",
@@ -60,6 +60,39 @@
     "_note": "TRI-ZONE-001. Above the top of Z2 counts toward the 20%. Power, pace and LTHR lines come from zones. Max HR is the fallback when nothing else is known.",
     "hrPctMax": 0.78,
     "metricOrder": { "swim": ["pace"], "bike": ["power", "hr"], "run": ["pace", "hr"] }
+  },
+  "runWorkouts": {
+    "_note": "TRI-RUN-001. Named run workouts, approved 2026-12-21. A workout is its zone, rep length and recovery; only the count changes. Times in minutes. shape: repeats = same rep each time; block = one continuous piece; ladder = long to short, counted by the longest rung; rounds = a set of pieces run without stopping.",
+    "list": {
+      "pickups": { "name": "Pick-Ups", "shape": "repeats", "zone": 4, "rep": 1, "rest": 1, "count": [5, 10] },
+      "hills": { "name": "Hill Repeats", "shape": "repeats", "zone": 5, "rep": 1, "rest": 2, "count": [6, 12], "byFeel": true },
+      "bursts": { "name": "Short Bursts", "shape": "repeats", "zone": 5, "rep": 3, "rest": 2, "count": [3, 8] },
+      "threshold": { "name": "Threshold Repeats", "shape": "repeats", "zone": 4, "rep": 8, "rest": 2, "count": [2, 5] },
+      "steady": { "name": "Steady Blocks", "shape": "repeats", "zone": 3, "rep": 10, "rest": 1, "count": [2, 6] },
+      "fastFinish": { "name": "Fast Finish", "shape": "block", "zone": 3, "rep": 5, "count": [3, 6] },
+      "countdown": { "name": "Countdown", "shape": "ladder", "zone": 4, "fastZone": 5, "fastAtOrBelow": 2, "rest": 2, "shortRest": 1, "count": [4, 6] },
+      "gears": { "name": "Gear Changes", "shape": "rounds", "zone": 3, "pieces": [[6, 3], [3, 4], [1, 5]], "rest": 3, "count": [2, 5] }
+    },
+    "rotation": {
+      "maintenance": { "default": ["hills", "threshold", "countdown"] },
+      "buildEarly": { "default": ["bursts", "threshold", "countdown"] },
+      "buildLate": { "default": ["threshold", "gears", "bursts"], "halfIronman": ["threshold", "gears", "steady"], "ironman": ["threshold", "gears", "steady"] },
+      "peak": { "sprint": ["bursts", "countdown", "threshold"], "olympic": ["threshold", "bursts", "gears"], "halfIronman": ["steady", "gears", "fastFinish"], "ironman": ["steady", "fastFinish", "gears"] },
+      "taper": { "default": ["threshold"], "halfIronman": ["steady"], "ironman": ["steady"] }
+    },
+    "fallback": "pickups",
+    "firstCountAboveMin": { "beginner": 0, "intermediate": 1, "advanced": 2 },
+    "maxZoneMinutes": {
+      "beginner": { "5": 12, "4": 24, "3": 40 },
+      "intermediate": { "5": 18, "4": 32, "3": 50 },
+      "advanced": { "5": 24, "4": 40, "3": 60 }
+    },
+    "filler": { "zone": 3, "rep": 10, "shortest": 5, "rest": 1, "gap": 2, "maxBlocks": 2 },
+    "warmup": { "5": { "min": 15, "strides": 4 }, "4": { "min": 12, "strides": 3 }, "3": { "min": 10, "strides": 0 } },
+    "cooldown": { "5": 10, "4": 8, "3": 5 },
+    "shortSession": { "under": 45, "warmup": 8, "strides": 2, "cooldown": 5 },
+    "stridesOnEasyRun": { "beginner": 6, "intermediate": 8, "advanced": 10, "minRun": 30 },
+    "stride": { "seconds": 20, "rest": 40 }
   },
   "raceTargets": {
     "_note": "TRI-RACE-001. Race-day pacing by level. Bike: share of FTP. Swim and run: lowest and highest zone. Coaching values to check against real races.",

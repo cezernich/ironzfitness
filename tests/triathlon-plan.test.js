@@ -3,7 +3,7 @@
 const assert = require('assert'), fs = require('fs'), path = require('path'), vm = require('vm');
 const root = path.join(__dirname, '..'), src = f => fs.readFileSync(path.join(root, f), 'utf8');
 assert.strictEqual(src('js/triathlon-rules.js'), require('../scripts/build-triathlon-rules.js').render(), 'js/triathlon-rules.js is out of date. Run: node scripts/build-triathlon-rules.js');
-const html = src('index.html'), order = ['js/triathlon-rules.js', 'js/triathlon-engine.js', 'js/triathlon-plan.js', 'js/planner.js'].map(f => html.indexOf(`src="${f}"`));
+const html = src('index.html'), order = ['js/triathlon-rules.js', 'js/triathlon-engine.js', 'js/triathlon-workouts.js', 'js/triathlon-plan.js', 'js/planner.js'].map(f => html.indexOf(`src="${f}"`));
 assert(order.every((p, i) => p > 0 && (!i || p > order[i - 1])), 'scripts load in order before planner.js');
 
 const store = {}, w = { localStorage: { getItem: k => k in store ? store[k] : null }, console,
@@ -12,7 +12,7 @@ w.window = w; vm.createContext(w);
 const planner = src('js/planner.js'); // use the app's real test workouts
 const from = planner.indexOf('const SESSION_DESCRIPTIONS = {'), to = planner.indexOf('\n};', from) + 3;
 vm.runInContext(planner.slice(from, to) + '\nwindow.getSessionTemplate = (d, l) => (SESSION_DESCRIPTIONS[d] || {})[l] || null;', w);
-for (const f of ['js/triathlon-rules.js', 'js/triathlon-engine.js', 'js/triathlon-plan.js']) vm.runInContext(src(f), w);
+for (const f of ['js/triathlon-rules.js', 'js/triathlon-engine.js', 'js/triathlon-workouts.js', 'js/triathlon-plan.js']) vm.runInContext(src(f), w);
 const T = w.TriathlonPlan, plain = v => JSON.parse(JSON.stringify(v));
 
 // Rollout: admin accounts only, and only stamped races.
@@ -29,7 +29,7 @@ store.trainingZones = JSON.stringify({ biking: null, swimming: null, running: nu
 // Workouts always add up to the planned time and hard minutes.
 let n = 0;
 const steps = (wk, share, label) => wk.sessions.filter(s => s.type !== 'race' && s.type !== 'test').forEach(s => {
-  const x = T.workout(s, share), total = x.steps.reduce((t, q) => t + T.stepMin(q), 0), hard = x.steps.filter(q => q.zone >= 3).reduce((t, q) => t + q.duration * (q.reps || 1), 0); n++;
+  const x = T.workout(s, share), total = x.steps.reduce((t, q) => t + T.stepMin(q), 0), hard = x.steps.filter(q => q.zone >= 3 && q.zone < 6).reduce((t, q) => t + q.duration * (q.reps || 1), 0); n++;
   assert(Math.abs(total - s.min) <= 3, `${label} ${s.sport} ${s.type}: steps ${total}, planned ${s.min}`);
   assert(x.steps.every(q => q.duration > 0), `${label} positive steps`);
   if (s.hard >= 5 && !['openers', 'shakeout'].includes(s.type)) assert(Math.abs(hard - s.hard) <= Math.max(4, s.hard * 0.12), `${label} ${s.sport} ${s.type}: hard ${hard}, planned ${s.hard}`);
@@ -38,7 +38,7 @@ const day = n => T.today() && new Date(Date.parse(T.today() + 'T00:00:00Z') + n 
 const base = { id: 'race-1', name: 'Test Race', planEngine: 'steady', goal: 'get_faster', date: day(7 * 26) };
 for (const type of ['sprint', 'olympic', 'halfIronman', 'ironman']) for (const goal of ['finish', 'pr']) for (const h of [undefined, 4, 12]) {
   const race = { ...base, type, goal, triInputs: { weeklyHours: h, strengthPerWeek: 2 } }, P = T.plan(race);
-  P.weeks.forEach(k => steps(k, k.hardMinutes ? k.moderateMinutes / k.hardMinutes : 1, `${type} ${goal} wk${k.week}`));
+  P.weeks.forEach(k => steps(k, k.moderateShare, `${type} ${goal} wk${k.week}`));
   const E = plain(T.entriesFor(race, P));
   assert.strictEqual(new Set(E.map(e => e.id)).size, E.length, 'every session has its own id, including two on one day');
   assert(E.every(e => e.date >= T.today() && e.date < race.date && e.duration > 0 && e.raceId === 'race-1' && e.rulesVersion));
@@ -67,10 +67,11 @@ delete store.events;
 { const fit = { ftp: 250, cssSecPer100: 107, run5kSec: 1200 }, r = { ...race, triInputs: { athlete: fit, strengthPerWeek: 0 } }, Z = T.zonesFor(r);
   assert.deepStrictEqual([T.targetText(Z, 'bike', 2), T.targetText(Z, 'run', 1), T.targetText(Z, 'run', 4), T.targetText(Z, 'swim', 6)], ['139-188 W', 'slower than 8:48/mi', '6:45-7:14/mi', 'faster than 1:41/100m']);
   const steps = plain(T.entriesFor(r, T.plan(r))).flatMap(e => e.templateWorkout ? e.templateWorkout.steps : []);
-  assert(steps.length && steps.filter(q => q.zone).every(q => q.target), 'every zoned step has a target');
+  assert(steps.length && steps.filter(q => q.zone && !q.byFeel).every(q => q.target), 'every zoned step has a target');
   assert(T.previewHtml(r).includes('Race-day targets'));
   const none = { ...race, triInputs: { athlete: {}, strengthPerWeek: 0 } };
-  assert(plain(T.entriesFor(none, T.plan(none))).flatMap(e => e.templateWorkout ? e.templateWorkout.steps : []).every(q => !q.target), 'untested athletes get zones by feel only'); }
+  assert(plain(T.entriesFor(none, T.plan(none))).flatMap(e => e.templateWorkout ? e.templateWorkout.steps : []).every(q => !q.target || q.byFeel), 'untested athletes get zones by feel only');
+  const hill = steps.find(q => q.byFeel); assert(hill && hill.target === 'by feel', 'hills never show a flat-ground pace'); }
 
 // Trips reach the calendar, and the preview says what the plan works around.
 for (const level of ['lighter', 'rest', 'off']) {
