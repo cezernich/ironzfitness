@@ -10,27 +10,29 @@ const HR_ZONE_TIERS = {
 
 const TIER_1_ZONES = {
   1: { name: 'Recovery',   pct: [0.50, 0.60] },
-  2: { name: 'Aerobic',    pct: [0.60, 0.70] },
-  3: { name: 'Tempo',      pct: [0.70, 0.80] },
+  2: { name: 'Easy',    pct: [0.60, 0.70] },
+  3: { name: 'Steady',      pct: [0.70, 0.80] },
   4: { name: 'Threshold',  pct: [0.80, 0.90] },
-  5: { name: 'VO2max',     pct: [0.90, 1.00] }
+  5: { name: 'Hard',     pct: [0.90, 1.00] }
 };
 
 const TIER_2_ZONES_HRR = {
   1: { name: 'Recovery',   pct: [0.40, 0.50] },
-  2: { name: 'Aerobic',    pct: [0.50, 0.65] },
-  3: { name: 'Tempo',      pct: [0.65, 0.78] },
+  2: { name: 'Easy',    pct: [0.50, 0.65] },
+  3: { name: 'Steady',      pct: [0.65, 0.78] },
   4: { name: 'Threshold',  pct: [0.78, 0.88] },
-  5: { name: 'VO2max',     pct: [0.88, 1.00] }
+  5: { name: 'Hard',     pct: [0.88, 1.00] }
 };
 
-const TIER_3_ZONES_LTHR = {
-  1: { name: 'Recovery',   pct: [0.00, 0.75] },
-  2: { name: 'Aerobic',    pct: [0.75, 0.85] },
-  3: { name: 'Tempo',      pct: [0.85, 0.95] },
-  4: { name: 'Threshold',  pct: [0.95, 1.02] },
-  5: { name: 'VO2max',     pct: [1.02, 1.10] }
-};
+// LTHR zones are IronZ run heart rate zones (triathlon-rules.json "zones.hrPctLthr.run"). Z5 tops out at 110%.
+function _lthrZones() {
+  const R = typeof window !== 'undefined' && window.TRIATHLON_RULES;
+  const b = R && R.zones ? R.zones.hrPctLthr.run : [0.85, 0.90, 0.95, 1.00];
+  const names = R && R.zones ? R.zones.names : ['Recovery', 'Easy', 'Steady', 'Threshold', 'Hard'];
+  const edges = [0].concat(b, [1.10]), out = {};
+  for (let i = 0; i < 5; i++) out[i + 1] = { name: names[i], pct: [edges[i], edges[i + 1]] };
+  return out;
+}
 
 /**
  * Estimate max HR using Tanaka formula (more accurate than 220 - age).
@@ -79,7 +81,7 @@ function calculateHRZones(profile) {
 
   if (tier === 3) {
     // LTHR-based zones
-    for (const [num, z] of Object.entries(TIER_3_ZONES_LTHR)) {
+    for (const [num, z] of Object.entries(_lthrZones())) {
       zones[`z${num}`] = {
         name: z.name,
         low: num === '1' ? null : Math.round(lthr * z.pct[0]),
@@ -120,7 +122,7 @@ function calculateHRZones(profile) {
 }
 
 /**
- * Format zone for display: "Z2 Aerobic: 120-140 bpm"
+ * Format zone for display: "Z2 Easy: 120-140 bpm"
  */
 function formatHRZone(zoneKey, zoneData) {
   const num = zoneKey.replace('z', '');
@@ -199,12 +201,14 @@ const LTHR_ESTIMATION_METHODS = [
 // Reference: Coggan & Allen, Training and Racing with a Power Meter
 // ═════════════════════════════════════════════════════════════════════════════
 
+// IronZ bike zones: the standard power ranges, plus Z6 above 120%.
 const BIKE_ZONES_COGGAN = {
-  1: { name: 'Active Recovery', pct: [0.00, 0.55] },
-  2: { name: 'Endurance',       pct: [0.56, 0.75] },
-  3: { name: 'Tempo',           pct: [0.76, 0.90] },
-  4: { name: 'Threshold',       pct: [0.91, 1.05] },
-  5: { name: 'VO2max',          pct: [1.06, 1.20] }
+  1: { name: 'Recovery',  pct: [0.00, 0.55] },
+  2: { name: 'Easy',      pct: [0.56, 0.75] },
+  3: { name: 'Steady',    pct: [0.76, 0.90] },
+  4: { name: 'Threshold', pct: [0.91, 1.05] },
+  5: { name: 'Hard',      pct: [1.06, 1.20] },
+  6: { name: 'Max',       pct: [1.21, null] }
 };
 
 /**
@@ -220,7 +224,7 @@ function calculateBikeZonesFromFTP(ftpWatts) {
     zones[`z${num}`] = {
       name: z.name,
       low: num === '1' ? null : Math.round(ftp * z.pct[0]),
-      high: Math.round(ftp * z.pct[1])
+      high: z.pct[1] == null ? null : Math.round(ftp * z.pct[1])
     };
   }
   return { ftp, zones };
@@ -233,6 +237,9 @@ function formatBikeZone(zoneKey, zoneData) {
   const num = zoneKey.replace('z', '');
   if (zoneData.low === null) {
     return `Z${num} ${zoneData.name}: < ${zoneData.high} W`;
+  }
+  if (zoneData.high === null) {
+    return `Z${num} ${zoneData.name}: > ${zoneData.low - 1} W`;
   }
   return `Z${num} ${zoneData.name}: ${zoneData.low}-${zoneData.high} W`;
 }
@@ -341,7 +348,9 @@ function recalculateAllZones(userProfile) {
     try { profile = JSON.parse(localStorage.getItem('profile') || '{}'); } catch { profile = {}; }
   }
 
-  const bundle = {};
+  // Start from what is saved, so the running, biking and swimming entries from Training Zones stay.
+  let bundle = {};
+  try { bundle = JSON.parse(localStorage.getItem('trainingZones') || '{}') || {}; } catch { bundle = {}; }
 
   // HR — uses existing tiered logic
   const hr = calculateHRZones(profile);

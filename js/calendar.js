@@ -2127,17 +2127,8 @@ function buildAiIntervalsList(session, type) {
   try {
     allZones = JSON.parse(localStorage.getItem("trainingZones")) || {};
     if (!allZones.running) { const old = JSON.parse(localStorage.getItem("runningZones")); if (old) allZones.running = old; }
-    // Backfill Z6 pace if missing
-    if (allZones.running && allZones.running.zones && !allZones.running.zones.z6 && allZones.running.vdot) {
-      const vdot = allZones.running.vdot;
-      const a = 0.000104, b = 0.182258;
-      const velAt = (p) => { const c = -(4.60 + p * vdot); return (-b + Math.sqrt(b * b - 4 * a * c)) / (2 * a); };
-      const toPace = (vel) => 1609.344 / vel;
-      const fmt = (mp) => { let m = Math.floor(mp); let s = Math.round((mp - m) * 60); if (s >= 60) { m++; s -= 60; } return `${m}:${s < 10 ? "0" : ""}${s}`; };
-      const vFast = velAt(1.30), vSlow = velAt(1.15);
-      allZones.running.zones.z6 = { paceRange: `${fmt(toPace(vFast))}–${fmt(toPace(vSlow))} /mi` };
-      localStorage.setItem("trainingZones", JSON.stringify(allZones));
-    }
+    // Zones saved before IronZ zones are rewritten once from their test numbers.
+    if (window.IronZones && window.IronZones.refreshStored()) allZones = JSON.parse(localStorage.getItem("trainingZones")) || {};
   } catch {}
 
   function _getIntervalZones(ivSport) {
@@ -2274,8 +2265,8 @@ function buildAiIntervalsList(session, type) {
                             || !!iv.repeatGroup;
     if (/interval/i.test(effectiveName) && !hasRepeatStructure) {
       const zoneNames = {
-        Z1: "Easy", Z2: "Aerobic", Z3: "Tempo", Z4: "Threshold",
-        Z5: "VO2max", Z6: "Sprint",
+        Z1: "Recovery", Z2: "Easy", Z3: "Steady", Z4: "Threshold",
+        Z5: "Hard", Z6: "Max",
       };
       effectiveName = zoneNames[iv.effort] || effectiveName;
     }
@@ -9192,25 +9183,25 @@ function _qeBuildCardioWorkout(opts) {
     if (zone === "Z3" && r.thresholdPaceMin) return `Threshold: ${r.thresholdPaceMin}:${(r.thresholdPaceSec||"00").toString().padStart(2,"0")}/mile`;
     if (zone === "Z4" && r.thresholdPaceMin) return `Threshold pace: ${r.thresholdPaceMin}:${(r.thresholdPaceSec||"00").toString().padStart(2,"0")}/mile`;
     if (zone === "Z5" && r.vo2max) return `VO2max effort: ${r.vo2max}`;
-    const descs = { Z1: "Very easy effort, conversational", Z2: "Aerobic base, comfortable pace",
-      Z3: "Tempo effort, comfortably hard", Z4: "Threshold effort, sustainable hard",
-      Z5: "VO2max, hard effort", Z6: "Max sprint" };
+    const descs = { Z1: "Recovery, very easy", Z2: "Easy, conversational",
+      Z3: "Steady, comfortably hard", Z4: "Threshold, hard but sustainable",
+      Z5: "Hard, VO2 max effort", Z6: "Max, all-out sprint" };
     return descs[zone] || "Steady effort";
   }
   function bikeDetail(zone) {
     const c = zones.cycling || {};
     const ftp = c.ftp ? parseInt(c.ftp) : null;
-    const pctMap = { Z1: 0.5, Z2: 0.7, Z3: 0.85, Z4: 0.95, Z5: 1.1, Z6: 1.3 };
+    const pctMap = { Z1: 0.5, Z2: 0.65, Z3: 0.83, Z4: 0.98, Z5: 1.13, Z6: 1.3 }; // middle of each IronZ zone
     if (ftp && pctMap[zone]) return `~${Math.round(ftp * pctMap[zone])}W (${Math.round(pctMap[zone]*100)}% FTP)`;
-    const descs = { Z1: "Easy spin, recovery", Z2: "Endurance pace",
-      Z3: "Sweet spot / tempo", Z4: "Threshold effort", Z5: "VO2max intervals", Z6: "Sprint" };
+    const descs = { Z1: "Recovery, easy spin", Z2: "Easy endurance",
+      Z3: "Steady, tempo", Z4: "Threshold effort", Z5: "Hard, VO2 max intervals", Z6: "Max, sprint" };
     return descs[zone] || "Steady effort";
   }
   function swimDetail(zone) {
     const s = zones.swimming || {};
     if (s.css) {
-      const descs = { Z1: `Easy, CSS + 15-20s`, Z2: `Aerobic, CSS + 8-12s`,
-        Z3: `Tempo, CSS + 3-5s`, Z4: `Threshold, near CSS (${s.css}/100m)`, Z5: `VO2max, CSS - 3-5s` };
+      const descs = { Z1: `Recovery, slower than CSS + 12%`, Z2: `Easy, CSS + 6-12%`,
+        Z3: `Steady, CSS + 3-5%`, Z4: `Threshold, near CSS (${s.css}/100m)`, Z5: `Hard, CSS - 3-6%`, Z6: `Max, sprint` };
       return descs[zone] || `Steady effort`;
     }
     const descs = { Z1: "Very easy, long rest", Z2: "Steady swimming, moderate effort",
@@ -9846,11 +9837,11 @@ function qeAddCardioRow(iv) {
         <select id="qe-ceffort-${id}">
           <option value="RW"${_esel("RW")}>Rest / Walk</option>
           <option value="Z1"${_esel("Z1")}>Z1 Recovery</option>
-          <option value="Z2"${_esel("Z2")}>Z2 Aerobic</option>
-          <option value="Z3"${_esel("Z3")}>Z3 Tempo</option>
+          <option value="Z2"${_esel("Z2")}>Z2 Easy</option>
+          <option value="Z3"${_esel("Z3")}>Z3 Steady</option>
           <option value="Z4"${_esel("Z4")}>Z4 Threshold</option>
-          <option value="Z5"${_esel("Z5")}>Z5 VO2 Max</option>
-          <option value="Z6"${_esel("Z6")}>Z6 Sprint</option>
+          <option value="Z5"${_esel("Z5")}>Z5 Hard</option>
+          <option value="Z6"${_esel("Z6")}>Z6 Max</option>
         </select>
       </div>
     </div>

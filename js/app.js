@@ -705,6 +705,8 @@ function _backfillBrickDurationOnce() {
 }
 
 function init() {
+  // Zones saved before IronZ zones are rewritten once, before anything reads them.
+  try { if (window.IronZones) window.IronZones.refreshStored(); } catch (e) { console.warn("[IronZ] zone refresh failed", e && e.message); }
   // Hoist meal-log modals out of #tab-nutrition so they can be opened
   // from anywhere — the home day-detail's quick meal-log row, the
   // Nutrition tab card, etc. The modals were authored as children of
@@ -1703,15 +1705,9 @@ function renderGreeting() {
 
 let _activeZonesSport = "running";
 
-// ── Running: Jack Daniels VDOT method ─────────────────────────────────────────
-const ZONE_CONFIG = [
-  { num: 1, name: "Recovery",  pcts: [0.54, 0.62], desc: "Warmup · Cooldown · Very easy miles" },
-  { num: 2, name: "Easy",      pcts: [0.62, 0.70], desc: "Base miles · Aerobic development" },
-  { num: 3, name: "Tempo",     pcts: [0.83, 0.88], desc: "Comfortably hard · RPE 6–7" },
-  { num: 4, name: "Threshold", pcts: [0.95, 1.00], desc: "Hard intervals · RPE 8" },
-  { num: 5, name: "Speed",     pcts: [1.05, 1.15], desc: "Short reps · Race-specific" },
-  { num: 6, name: "Max Sprint", pcts: [1.15, 1.30], desc: "All-out sprints · Neuromuscular" },
-];
+// ── IronZ zones (js/ironz-zones.js). Same six zones and names for every sport. ──
+// Running zones come from threshold pace, biking from FTP, swimming from CSS / T-Pace.
+const ZONE_CONFIG = window.IronZones.rows();
 
 const ZONE_DISTANCES = {
   "Mile":          1609.344,
@@ -1721,24 +1717,8 @@ const ZONE_DISTANCES = {
   "Marathon":      42195,
 };
 
-// ── Biking: FTP-based power zones ─────────────────────────────────────────────
-const BIKING_ZONE_CONFIG = [
-  { num: 1, name: "Recovery",    ftpPcts: [0,    0.55], desc: "Active recovery · Easy spinning" },
-  { num: 2, name: "Endurance",   ftpPcts: [0.55, 0.75], desc: "Aerobic base · All-day effort" },
-  { num: 3, name: "Tempo",       ftpPcts: [0.75, 0.90], desc: "Sustained effort · RPE 6–7" },
-  { num: 4, name: "Threshold",   ftpPcts: [0.90, 1.05], desc: "Near FTP · RPE 8" },
-  { num: 5, name: "VO2 Max",     ftpPcts: [1.05, 1.20], desc: "Hard intervals · RPE 9" },
-];
-
-// ── Swimming: CSS / T-Pace method ──────────────────────────────────────────────
-// T-Pace = pace you can sustain for ~1500m; zones are multiples of T-Pace (per 100m)
-const SWIMMING_ZONE_CONFIG = [
-  { num: 1, name: "Recovery",   factor: [1.20, 9.99], desc: "Easy technical work · Warm-up · Cool-down" },
-  { num: 2, name: "Endurance",  factor: [1.08, 1.20], desc: "Comfortable aerobic effort" },
-  { num: 3, name: "Tempo",      factor: [1.03, 1.08], desc: "Sustained effort · RPE 6–7" },
-  { num: 4, name: "Threshold",  factor: [1.00, 1.03], desc: "Near CSS / T-Pace · RPE 8" },
-  { num: 5, name: "Race",       factor: [0.90, 1.00], desc: "Race speed · High intensity" },
-];
+const BIKING_ZONE_CONFIG = ZONE_CONFIG;
+const SWIMMING_ZONE_CONFIG = ZONE_CONFIG;
 
 // ── Storage ────────────────────────────────────────────────────────────────────
 function loadTrainingZones(sport) {
@@ -1749,24 +1729,8 @@ function loadTrainingZones(sport) {
       const old = JSON.parse(localStorage.getItem("runningZones"));
       if (old) { all.running = old; localStorage.setItem("trainingZones", JSON.stringify(all)); if (typeof DB !== 'undefined') DB.syncKey('trainingZones'); }
     }
-    // Backfill Z6 if running zones exist but z6 is missing
-    if (all.running && all.running.zones && !all.running.zones.z6 && all.running.vdot) {
-      const vdot = all.running.vdot;
-      const z6Cfg = ZONE_CONFIG.find(z => z.num === 6);
-      if (z6Cfg) {
-        const T = 30; // dummy race duration — only vdot matters for velocity inversion
-        const vo2 = vdot; // vdot ≈ VO2max for this purpose
-        const a = 0.000104, b = 0.182258;
-        const velAt = (p) => { const c = -(4.60 + p * vdot); return (-b + Math.sqrt(b * b - 4 * a * c)) / (2 * a); };
-        const toPace = (vel) => 1609.344 / vel;
-        const fmt = (mp) => { let m = Math.floor(mp); let s = Math.round((mp - m) * 60); if (s >= 60) { m++; s -= 60; } return `${m}:${s < 10 ? "0" : ""}${s}`; };
-        const vFast = velAt(z6Cfg.pcts[1]);
-        const vSlow = velAt(z6Cfg.pcts[0]);
-        all.running.zones.z6 = { paceRange: `${fmt(toPace(vFast))}–${fmt(toPace(vSlow))} /mi` };
-        localStorage.setItem("trainingZones", JSON.stringify(all));
-        if (typeof DB !== 'undefined') DB.syncKey('trainingZones');
-      }
-    }
+    // Zones saved before IronZ zones are rewritten once from their test numbers.
+    if (window.IronZones && window.IronZones.refreshStored()) return (JSON.parse(localStorage.getItem("trainingZones")) || {})[sport] || null;
     return all[sport] || null;
   } catch { return null; }
 }
@@ -2013,8 +1977,8 @@ function loadRunningZones() { return loadTrainingZones("running"); }
 function saveRunningZonesData(data) { saveTrainingZonesData("running", data); }
 
 /**
- * Computes Z1–Z5 training pace ranges (min/mile) from a race performance
- * using the Jack Daniels VDOT method.
+ * Computes IronZ Z1–Z6 pace ranges (per mile) from a race performance.
+ * VDOT is still worked out with the Jack Daniels formula for display and scoring.
  */
 function computeRunningZones(distMeters, totalSeconds) {
   const T   = totalSeconds / 60;
@@ -2038,56 +2002,19 @@ function computeRunningZones(distMeters, totalSeconds) {
     return `${m}:${s < 10 ? "0" : ""}${s}`;
   }
 
-  const zones = {};
-  for (const z of ZONE_CONFIG) {
-    // Higher % = faster pace; lower % = slower pace
-    const vFast = velocityAt(z.pcts[1]);
-    const vSlow = velocityAt(z.pcts[0]);
-    zones[`z${z.num}`] = {
-      paceRange: `${fmt(toPacePerMile(vFast))}–${fmt(toPacePerMile(vSlow))} /mi`,
-    };
-  }
-
-  return { vdot: Math.round(vdot * 10) / 10, zones };
+  const zones = window.IronZones.zonesFrom("running", window.IronZones.thresholdPaceFromRace(distMeters, totalSeconds));
+  return { vdot: Math.round(vdot * 10) / 10, zones, zonesVersion: window.IronZones.VERSION };
 }
 
-/** Biking: derives Z1–Z5 watt ranges from FTP */
+/** Biking: IronZ Z1–Z6 watt ranges from FTP */
 function computeBikingZones(ftp) {
-  const zones = {};
-  for (const z of BIKING_ZONE_CONFIG) {
-    const lo = Math.round(ftp * z.ftpPcts[0]);
-    const hi = z.ftpPcts[1] >= 9 ? null : Math.round(ftp * z.ftpPcts[1]);
-    zones[`z${z.num}`] = {
-      wattRange: lo === 0 ? `< ${Math.round(ftp * z.ftpPcts[1])} W` :
-                 hi === null ? `> ${lo} W` :
-                 `${lo}–${hi} W`,
-    };
-  }
-  return { ftp, zones };
+  return { ftp, zones: window.IronZones.zonesFrom("biking", Number(ftp)), zonesVersion: window.IronZones.VERSION };
 }
 
-/** Swimming: derives Z1–Z5 pace ranges (per 100m) from a 400m swim time */
+/** Swimming: IronZ Z1–Z6 pace ranges (per 100m) from a 400m swim time. T-Pace = 400m time / 4. */
 function computeSwimmingZones(swim400Seconds) {
-  // T-Pace = 400m time / 4 (seconds per 100m)
   const tPaceSec = swim400Seconds / 4;
-
-  function fmtPace(sec) {
-    const m = Math.floor(sec / 60);
-    const s = Math.round(sec % 60);
-    return `${m}:${s < 10 ? "0" : ""}${s}`;
-  }
-
-  const zones = {};
-  for (const z of SWIMMING_ZONE_CONFIG) {
-    const fast = tPaceSec * z.factor[0];
-    const slow = z.factor[1] >= 9 ? null : tPaceSec * z.factor[1];
-    zones[`z${z.num}`] = {
-      paceRange: slow === null
-        ? `> ${fmtPace(fast)} /100m`
-        : `${fmtPace(fast)}–${fmtPace(slow)} /100m`,
-    };
-  }
-  return { tPaceSec, zones };
+  return { tPaceSec, zones: window.IronZones.zonesFrom("swimming", tPaceSec), zonesVersion: window.IronZones.VERSION };
 }
 
 function selectZonesSport(sport) {
@@ -2427,7 +2354,7 @@ function saveZonesFromForm() {
       return;
     }
     const { zones } = computeBikingZones(ftp);
-    saveTrainingZonesData("biking", { ftp, zones, calculatedAt: new Date().toISOString() });
+    saveTrainingZonesData("biking", { ftp, zones, zonesVersion: window.IronZones.VERSION, calculatedAt: new Date().toISOString() });
     renderZones();
     if (typeof renderCalendar === "function") renderCalendar();
     if (typeof selectedDate !== "undefined" && selectedDate && typeof selectDay === "function") selectDay(selectedDate);
@@ -2450,7 +2377,7 @@ function saveZonesFromForm() {
     const tPaceStr = `${tMin}:${tSec < 10 ? "0" : ""}${tSec}`;
     const mStr = String(m), sStr = String(s).padStart(2, "0");
     saveTrainingZonesData("swimming", {
-      referenceDist: "400m", referenceTime: `${mStr}:${sStr}`, tPaceSec, tPaceStr, zones,
+      referenceDist: "400m", referenceTime: `${mStr}:${sStr}`, tPaceSec, tPaceStr, zones, zonesVersion: window.IronZones.VERSION, 
       // Mirror to `css` so consumers that only check swimming.css
       // (threshold-reminders, sport-levels, swim-workout-generator default
       // path) see the same value as consumers that read tPaceSec.
@@ -2484,7 +2411,7 @@ function saveZonesFromForm() {
   const mStr = h > 0 ? String(m).padStart(2, "0") : String(m);
   const sStr = String(s).padStart(2, "0");
   saveTrainingZonesData("running", {
-    referenceDist: dist, referenceTime: `${hStr}${mStr}:${sStr}`, vdot, zones,
+    referenceDist: dist, referenceTime: `${hStr}${mStr}:${sStr}`, vdot, zones, zonesVersion: window.IronZones.VERSION, 
     calculatedAt: new Date().toISOString(),
   });
   renderZones();

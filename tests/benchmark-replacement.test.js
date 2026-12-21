@@ -5,6 +5,7 @@ const ob=fs.readFileSync(require.resolve('../js/onboarding-v2.js'),'utf8');
 const values=new Map(),history=[],syncs=[];
 const c={console,Date,Number,Math,JSON,localStorage:{getItem:k=>values.get(k)||null,setItem:(k,v)=>values.set(k,v)},DB:{syncKey:k=>syncs.push(k),flushKey:()=>{}},_zoneEntryMaterialDiff:()=>true,_appendZoneHistoryAt:(...v)=>history.push(v),_formatSeconds:s=>Math.floor(s/60)+':'+String(Math.round(s%60)).padStart(2,'0')};
 vm.createContext(c);
+c.window=c;for(const f of ['triathlon-rules','triathlon-engine','ironz-zones'])vm.runInContext(fs.readFileSync(require.resolve('../js/'+f+'.js'),'utf8'),c); // IronZ zones
 const db=fs.readFileSync(require.resolve('../js/db.js'),'utf8');
 const clearStart=db.indexOf('  function invalidateLegacyRunningZones()');
 vm.runInContext(db.slice(clearStart,db.indexOf('  // ── Public API',clearStart)), Object.assign(c,{syncKey:k=>syncs.push(k)}));

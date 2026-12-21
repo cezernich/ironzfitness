@@ -1106,35 +1106,14 @@ WARMUP → MAIN SET → COOLDOWN
 
 ### 8b. How Training Zones Become Real Paces
 
-The plan generator never outputs "run at Z3." It outputs "run at 7:15/mile" (or the athlete's actual Z3 pace). The translation:
+The plan generator never outputs "run at Z3." It outputs the athlete's own pace or power for that zone.
 
-**Running (from VDOT / 5K time):**
-| Zone | What It Means | Chase (19:40 5K, VDOT 50.8) |
-|------|--------------|------------------------------|
-| Z1 | Recovery jog | 9:30–10:00/mile |
-| Z2 | Easy aerobic | 8:15–8:45/mile |
-| Z3 | Tempo / Threshold | 7:05–7:20/mile |
-| Z4 | VO2max intervals | 6:20–6:35/mile |
-| Z5 | Speed / Repetition | 5:50–6:10/mile |
+**IronZ zones (21 December 2026) apply everywhere in the app:** Z1 Recovery, Z2 Easy, Z3 Steady, Z4 Threshold, Z5 Hard, Z6 Max. Bike zones come from FTP, run zones from threshold pace (5K pace x 1.06 when only a race time is known), swim zones from CSS, and heart rate zones (Z1 to Z5) from threshold heart rate. The boundaries are defined once, in `sources-of-truth/triathlon/triathlon-rules.json` ("zones"), and explained in `sources-of-truth/triathlon/TRIATHLON_METHOD.md`. Don't repeat the numbers anywhere else.
 
-**Cycling (from FTP):**
-| Zone | % of FTP | Description |
-|------|----------|-------------|
-| Z1 | < 55% | Active recovery |
-| Z2 | 56–75% | Endurance |
-| Z3 | 76–90% | Tempo / Sweet spot |
-| Z4 | 91–105% | Threshold |
-| Z5 | 106–120% | VO2max |
+- Easy means Z1 and Z2. Old labels for Daniels easy pace ("Z1, conversational") now read Z2, and marathon pace reads Z3.
+- Zones saved before this change are recomputed once from the saved test numbers (`js/ironz-zones.js`, `refreshStored`).
 
-**Swimming (from CSS):**
-| Zone | Offset from CSS | Description |
-|------|----------------|-------------|
-| Z1 | CSS + 15–20 sec/100m | Easy |
-| Z2 | CSS + 5–10 sec/100m | Endurance |
-| Z3 | CSS pace | Threshold |
-| Z4 | CSS – 3–5 sec/100m | VO2max |
-
-If the athlete has no test data for a sport (no FTP, no CSS), use RPE-based descriptions instead of pace/power targets: "moderate effort where you can hold a conversation" for Z2, "comfortably hard, can speak in short sentences" for Z3, etc.
+If the athlete has no test data for a sport (no FTP, no CSS), use RPE-based descriptions instead of pace/power targets: "easy, full sentences" for Z2, "comfortably hard, short sentences" for Z3, etc.
 
 ### 8c. Volume Scaling by Week-Within-Phase
 

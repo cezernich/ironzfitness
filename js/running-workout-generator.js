@@ -83,7 +83,7 @@
         phase: "main",
         intensity: "z1",
         duration_min: duration,
-        target: zones ? `${paceLabel}/mi` : "Z1 (conversational)",
+        target: zones ? `${paceLabel}/mi` : "Z2 (conversational)",
         instruction: `${duration} min @ ${paceLabel}${zones ? "/mi" : ""}. Conversational. Skip if you don't feel recovered.`
       }
     ];
@@ -102,8 +102,8 @@
         phase: "main",
         intensity: "z1",
         duration_min: eMin,
-        target: zones ? `${_ePaceLabel(zones)}/mi` : "Z1",
-        instruction: `${eMin} min steady @ ${zones ? _ePaceLabel(zones) + "/mi (Z1 high)" : "Z1 (conversational)"}.`
+        target: zones ? `${_ePaceLabel(zones)}/mi` : "Z2",
+        instruction: `${eMin} min steady @ ${zones ? _ePaceLabel(zones) + "/mi (Z2)" : "Z2 (conversational)"}.`
       }
     ];
     if (allowsFinish && mMin >= 5) {
@@ -111,8 +111,8 @@
         phase: "optional_finish",
         intensity: "z2",
         duration_min: mMin,
-        target: zones ? `${_mPaceLabel(zones)}/mi` : "Z2 marathon",
-        instruction: `Optional last ${mMin} min @ ${zones ? _mPaceLabel(zones) + "/mi (Z2 marathon)" : "Z2 marathon"}.`
+        target: zones ? `${_mPaceLabel(zones)}/mi` : "Z3 marathon",
+        instruction: `Optional last ${mMin} min @ ${zones ? _mPaceLabel(zones) + "/mi (Z3 marathon)" : "Z3 marathon"}.`
       });
     }
     return { duration, phases };
@@ -127,8 +127,8 @@
     const rawDuration = _clampDurationOverride(defaultMin, durationOverrideMin, range, warnings, template.max_duration_min, template.name);
     const duration = Math.max(5, Math.round(rawDuration / 5) * 5);
     const allowsFinish = experience === "intermediate" || experience === "advanced";
-    const eLabel = zones ? _ePaceLabel(zones) : "Z1 (conversational)";
-    const mLabel = zones ? _mPaceLabel(zones) : "Z2 marathon";
+    const eLabel = zones ? _ePaceLabel(zones) : "Z2 (conversational)";
+    const mLabel = zones ? _mPaceLabel(zones) : "Z3 marathon";
 
     const variant = _variantIndex(variantOffset) % 3; // 0=standard, 1=negative split, 2=with surges
 
@@ -138,10 +138,10 @@
       const secondHalf = duration - firstHalf;
       const phases = [
         { phase: "main", intensity: "z1", duration_min: firstHalf,
-          target: zones ? `${eLabel}/mi` : "Z1",
+          target: zones ? `${eLabel}/mi` : "Z2",
           instruction: `First ${firstHalf} min easy @ ${eLabel}${zones ? "/mi" : ""}. Relaxed, conversational.` },
         { phase: "main_set", intensity: "z2", duration_min: secondHalf,
-          target: zones ? `${mLabel}/mi` : "Z2 marathon",
+          target: zones ? `${mLabel}/mi` : "Z3 marathon",
           instruction: `Last ${secondHalf} min @ ${mLabel}${zones ? "/mi" : ""}. Negative split — finish faster than you started.` }
       ];
       if (duration >= (template.fueling_reminder_threshold_min || 75)) {
@@ -157,7 +157,7 @@
       const easyDur = duration - (surgeCount * surgeDur);
       const phases = [
         { phase: "main", intensity: "z1", duration_min: Math.round(easyDur * 0.3),
-          target: zones ? `${eLabel}/mi` : "Z1",
+          target: zones ? `${eLabel}/mi` : "Z2",
           instruction: `${Math.round(easyDur * 0.3)} min easy @ ${eLabel}${zones ? "/mi" : ""} to warm up.` },
         { phase: "main_set", intensity: "z3", duration_min: Math.round(surgeCount * surgeDur + easyDur * 0.5),
           target: zones ? `${_tPaceLabel(zones)}/mi surges` : "tempo surges",
@@ -165,7 +165,7 @@
           rep_duration_min: surgeDur,
           instruction: `${surgeCount}×${surgeDur} min surges @ ${zones ? _tPaceLabel(zones) + "/mi" : "tempo"} w/ 5–8 min easy between. Spread evenly through the run.` },
         { phase: "cooldown", intensity: "z1", duration_min: Math.round(easyDur * 0.2),
-          target: zones ? `${eLabel}/mi` : "Z1",
+          target: zones ? `${eLabel}/mi` : "Z2",
           instruction: `Last ${Math.round(easyDur * 0.2)} min easy @ ${eLabel}${zones ? "/mi" : ""}.` }
       ];
       if (duration >= (template.fueling_reminder_threshold_min || 75)) {
@@ -182,8 +182,8 @@
         phase: "main",
         intensity: "z1",
         duration_min: eMin,
-        target: zones ? `${eLabel}/mi` : "Z1",
-        instruction: `${eMin} min @ ${zones ? eLabel + "/mi (Z1)" : "Z1 (conversational)"}.`
+        target: zones ? `${eLabel}/mi` : "Z2",
+        instruction: `${eMin} min @ ${zones ? eLabel + "/mi (Z2)" : "Z2 (conversational)"}.`
       }
     ];
     if (allowsFinish && mMin >= 10) {
@@ -191,8 +191,8 @@
         phase: "optional_mp_finish",
         intensity: "z2",
         duration_min: mMin,
-        target: zones ? `${mLabel}/mi` : "Z2 marathon",
-        instruction: `Last ${mMin} min @ ${zones ? mLabel + "/mi (Z2 marathon finish)" : "Z2 marathon finish"}.`
+        target: zones ? `${mLabel}/mi` : "Z3 marathon",
+        instruction: `Last ${mMin} min @ ${zones ? mLabel + "/mi (Z3 marathon finish)" : "Z3 marathon finish"}.`
       });
     }
     if (duration >= (template.fueling_reminder_threshold_min || 75)) {
@@ -206,7 +206,7 @@
     const wuMin = 15;
     const cdMin = 10;
     const tLabel = zones ? _tPaceLabel(zones) : "comfortably hard";
-    const eLabel = zones ? _ePaceLabel(zones) : "Z1";
+    const eLabel = zones ? _ePaceLabel(zones) : "Z2";
     const mLabel = zones ? _mPaceLabel(zones) : "marathon effort";
 
     const variant = _variantIndex(variantOffset) % 3; // 0=cruise intervals, 1=continuous tempo, 2=progression
@@ -217,13 +217,13 @@
       const totalDuration = wuMin + tempoMin + cdMin;
       const phases = [
         { phase: "warmup", intensity: "z1", duration_min: wuMin,
-          target: zones ? `${eLabel}/mi` : "Z1",
+          target: zones ? `${eLabel}/mi` : "Z2",
           instruction: `WU ${wuMin} min easy @ ${eLabel}${zones ? "/mi" : ""}.` },
         { phase: "main_set", intensity: "z3", duration_min: tempoMin,
           target: zones ? `${tLabel}/mi` : "T effort",
           instruction: `${tempoMin} min continuous @ ${tLabel}${zones ? "/mi" : ""}. Steady, no breaks.` },
         { phase: "cooldown", intensity: "z1", duration_min: cdMin,
-          target: zones ? `${eLabel}/mi` : "Z1",
+          target: zones ? `${eLabel}/mi` : "Z2",
           instruction: `CD ${cdMin} min easy @ ${eLabel}${zones ? "/mi" : ""}.` }
       ];
       return { duration: Math.round(totalDuration), phases, subTemplate: "continuous_tempo" };
@@ -235,16 +235,16 @@
       const totalDuration = eMin + mMin + tMin + cdMin;
       const phases = [
         { phase: "warmup", intensity: "z1", duration_min: eMin,
-          target: zones ? `${eLabel}/mi` : "Z1",
+          target: zones ? `${eLabel}/mi` : "Z2",
           instruction: `${eMin} min easy @ ${eLabel}${zones ? "/mi" : ""}.` },
         { phase: "main_set", intensity: "z2", duration_min: mMin,
-          target: zones ? `${mLabel}/mi` : "Z2 marathon",
+          target: zones ? `${mLabel}/mi` : "Z3 marathon",
           instruction: `${mMin} min @ ${mLabel}${zones ? "/mi" : ""} (marathon effort).` },
         { phase: "main_set", intensity: "z3", duration_min: tMin,
           target: zones ? `${tLabel}/mi` : "T effort",
           instruction: `${tMin} min @ ${tLabel}${zones ? "/mi" : ""} (threshold effort).` },
         { phase: "cooldown", intensity: "z1", duration_min: cdMin,
-          target: zones ? `${eLabel}/mi` : "Z1",
+          target: zones ? `${eLabel}/mi` : "Z2",
           instruction: `CD ${cdMin} min easy @ ${eLabel}${zones ? "/mi" : ""}.` }
       ];
       return { duration: Math.round(totalDuration), phases, subTemplate: "progression" };
@@ -286,7 +286,7 @@
         phase: "warmup",
         intensity: "z1",
         duration_min: wuMin,
-        target: zones ? `${eLabel}/mi` : "Z1",
+        target: zones ? `${eLabel}/mi` : "Z2",
         instruction: `WU ${wuMin} min easy @ ${eLabel}${zones ? "/mi" : ""}.`
       },
       {
@@ -303,7 +303,7 @@
         phase: "cooldown",
         intensity: "z1",
         duration_min: cdMin,
-        target: zones ? `${eLabel}/mi` : "Z1",
+        target: zones ? `${eLabel}/mi` : "Z2",
         instruction: `CD ${cdMin} min easy @ ${eLabel}${zones ? "/mi" : ""}.`
       }
     ];
@@ -372,13 +372,13 @@
     }
 
     const totalDuration = wuMin + Math.round(mainSetMinutes) + cdMin;
-    const eLabel = zones ? _ePaceLabel(zones) : "Z1";
+    const eLabel = zones ? _ePaceLabel(zones) : "Z2";
     const phases = [
       {
         phase: "warmup",
         intensity: "z1",
         duration_min: wuMin,
-        target: zones ? `${eLabel}/mi + 4×20s strides` : "Z1 + 4×20s strides",
+        target: zones ? `${eLabel}/mi + 4×20s strides` : "Z2 + 4×20s strides",
         instruction: `WU ${wuMin} min easy @ ${eLabel}${zones ? "/mi" : ""} + 4×20s strides.`
       },
       {
@@ -396,7 +396,7 @@
         phase: "cooldown",
         intensity: "z1",
         duration_min: cdMin,
-        target: zones ? `${eLabel}/mi` : "Z1",
+        target: zones ? `${eLabel}/mi` : "Z2",
         instruction: `CD ${cdMin} min easy @ ${eLabel}${zones ? "/mi" : ""}.`
       }
     ];
@@ -466,13 +466,13 @@
     }
 
     const totalDuration = wuMin + Math.round(mainSetMinutes) + cdMin;
-    const eLabel = zones ? _ePaceLabel(zones) : "Z1";
+    const eLabel = zones ? _ePaceLabel(zones) : "Z2";
     const phases = [
       {
         phase: "warmup",
         intensity: "z1",
         duration_min: wuMin,
-        target: zones ? `${eLabel}/mi` : "Z1",
+        target: zones ? `${eLabel}/mi` : "Z2",
         instruction: `WU ${wuMin} min easy @ ${eLabel}${zones ? "/mi" : ""}.`
       },
       {
@@ -488,7 +488,7 @@
         phase: "cooldown",
         intensity: "z1",
         duration_min: cdMin,
-        target: zones ? `${eLabel}/mi` : "Z1",
+        target: zones ? `${eLabel}/mi` : "Z2",
         instruction: `CD ${cdMin} min easy @ ${eLabel}${zones ? "/mi" : ""}.`
       }
     ];
@@ -502,7 +502,7 @@
     const variant = _variantIndex(variantOffset) % 4;
     const wuMin = 15;
     const cdMin = 10;
-    const eLabel = zones ? _ePaceLabel(zones) : "Z1";
+    const eLabel = zones ? _ePaceLabel(zones) : "Z2";
     let mainText, mainMin, repCount, subTemplate;
 
     if (variant === 1) {
@@ -555,7 +555,7 @@
         phase: "warmup",
         intensity: "z1",
         duration_min: wuMin,
-        target: zones ? `${eLabel}/mi` : "Z1",
+        target: zones ? `${eLabel}/mi` : "Z2",
         instruction: `WU ${wuMin} min easy @ ${eLabel}${zones ? "/mi" : ""} to a hill (4–8% grade ideal).`
       },
       {
@@ -570,7 +570,7 @@
         phase: "cooldown",
         intensity: "z1",
         duration_min: cdMin,
-        target: zones ? `${eLabel}/mi` : "Z1",
+        target: zones ? `${eLabel}/mi` : "Z2",
         instruction: `CD ${cdMin} min easy @ ${eLabel}${zones ? "/mi" : ""}.`
       }
     ];
