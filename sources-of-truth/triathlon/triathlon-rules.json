@@ -1,5 +1,5 @@
 {
-  "id": "ironz-triathlon", "version": "1.0.0", "status": "approved 2026-12-21; not connected to the live app yet",
+  "id": "ironz-triathlon", "version": "1.1.0", "status": "approved 2026-12-21; connected for admin accounts only",
   "phases": ["maintenance", "build", "peak", "taper"],
   "planWeeks": {
     "_note": "TRI-LEN-001. Build + peak + taper. Always 12 to 24. Less experience = longer ramp.",
@@ -55,9 +55,10 @@
   "longSession": {
     "_note": "TRI-LONG-001. Minutes. Share cap depends on how many sessions that sport has.",
     "bikeCap": { "sprint": { "beginner": 75, "intermediate": 90, "advanced": 120 }, "olympic": { "beginner": 120, "intermediate": 150, "advanced": 180 }, "halfIronman": { "beginner": 180, "intermediate": 210, "advanced": 240 }, "ironman": { "beginner": 300, "intermediate": 330, "advanced": 360 } },
-    "runCap":  { "sprint": { "beginner": 45, "intermediate": 60, "advanced": 75 }, "olympic": { "beginner": 75, "intermediate": 90, "advanced": 100 }, "halfIronman": { "beginner": 105, "intermediate": 115, "advanced": 120 }, "ironman": { "beginner": 150, "intermediate": 150, "advanced": 150 } },
+    "runCap":  { "sprint": { "beginner": 45, "intermediate": 60, "advanced": 75 }, "olympic": { "beginner": 75, "intermediate": 90, "advanced": 100 }, "halfIronman": { "beginner": 105, "intermediate": 115, "advanced": 120 }, "ironman": { "beginner": 180, "intermediate": 180, "advanced": 180 } },
     "bikeShare": { "2": 0.7, "3": 0.6, "4": 0.6 },
-    "runShare":  { "2": 0.6, "3": 0.5, "4": 0.5 }
+    "runShare":  { "2": 0.6, "3": 0.5, "4": 0.5 },
+    "runSharePeak": { "2": 0.65, "3": 0.6, "4": 0.55 }
   },
   "brickRun": {
     "_note": "TRI-BRICK-001. Minutes of easy running off the long ride, load weeks only.",
@@ -80,6 +81,23 @@
     "hoursShareOfPeak": 0.5, "minHours": 3,
     "longRide": { "sprint": [45,60,75], "olympic": [60,75,90], "halfIronman": [75,100,120], "ironman": [90,120,150] },
     "longRun":  { "sprint": [20,30,45], "olympic": [30,45,60], "halfIronman": [40,60,75],   "ironman": [45,70,90] }
+  },
+  "sportStart": {
+    "_note": "TRI-START-002. Each sport starts at the share the athlete does now and moves to the race share by the middle of build. Minimums keep every session worth doing.",
+    "minBlendWeeks": 8, "minSessionMin": { "swim": 20, "bike": 25, "run": 25 }, "splitRunsOver": 55, "maxRuns": 4
+  },
+  "breaks": {
+    "_note": "TRI-BREAK-001. Trips and time off. lighter = recovery week. rest = easy only. off = no training.",
+    "daysThatMakeARecoveryWeek": 4,
+    "lighter": { "volume": 0.65, "hard": 0.5 },
+    "rest": { "volume": 0.7, "maxSessionMin": 60 },
+    "comeback": [[5, 0.85], [10, 0.75], [21, 0.6]]
+  },
+  "bRace": {
+    "_note": "TRI-BRACE-001. Days of easy training before and after. fullWeek = that week becomes a recovery week.",
+    "default": { "before": 3, "after": 3, "fullWeek": true },
+    "sprint": { "before": 2, "after": 2, "fullWeek": false }, "fiveK": { "before": 2, "after": 2, "fullWeek": false }, "tenK": { "before": 2, "after": 2, "fullWeek": false },
+    "halfIronman": { "before": 4, "after": 6, "fullWeek": true }, "marathon": { "before": 4, "after": 7, "fullWeek": true }, "ironman": { "before": 7, "after": 14, "fullWeek": true }
   },
   "longGrowth": { "pct": 0.1, "minRide": 10, "minRun": 5 },
   "scoring": {

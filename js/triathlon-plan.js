@@ -40,12 +40,14 @@
     return a;
   }
 
+  const secondaryRaces = race => read('events', []).filter(e => e && e.id !== race.id && e.date && e.date !== race.date && String(e.priority || 'A').toUpperCase() === 'B').map(e => ({ date: e.date, type: e.type, name: e.name }));
+
   function plan(race) {
     if (!root.TriathlonEngine || !root.TRIATHLON_RULES) throw new Error('The triathlon planner did not load. Reload the app and try again.');
     const i = race.triInputs || {};
     return root.TriathlonEngine.generate({
       raceType: race.type, raceDate: race.date, goal: race.goal || 'get_faster', startDate: i.startDate || today(),
-      currentWeeklyHours: i.weeklyHours, recentLongRide: i.longRideMin, recentLongRun: i.longRunMin, maxWeeklyHours: i.maxHours,
+      currentWeeklyHours: i.weeklyHours, currentBySport: i.bySport, breaks: i.timeOff, bRaces: secondaryRaces(race), recentLongRide: i.longRideMin, recentLongRun: i.longRunMin, maxWeeklyHours: i.maxHours,
       days: i.days, longRideDay: i.longRideDay, longRunDay: i.longRunDay, athlete: i.athlete || readAthlete(),
     }, root.TRIATHLON_RULES);
   }
@@ -105,26 +107,23 @@
   const PHASE = { maintenance: 'Maintenance', build: 'Build', peak: 'Peak', taper: 'Taper' };
   function entriesFor(race, built) {
     const from = [today(), (race.triInputs || {}).startDate || today()].sort()[1], out = [];
-    const bRaces = read('events', []).filter(e => e && e.id !== race.id && e.date && e.date !== race.date && String(e.priority || 'A').toUpperCase() === 'B').map(e => e.date);
     const lifts = Math.max(0, parseInt((race.triInputs || {}).strengthPerWeek, 10) || 0); let liftNo = 0;
     built.weeks.forEach(k => {
       const share = k.hardMinutes ? k.moderateMinutes / k.hardMinutes : 1, phase = k.raceWeek ? 'Race Week' : PHASE[k.phase];
       const base = (day, n) => ({ id: `steady-${race.id}-${addDays(k.start, DAYS.indexOf(day))}-${n}`, date: addDays(k.start, DAYS.indexOf(day)), raceId: race.id, planId: 'steady-' + race.id, source: 'onboarding_v2', planEngine: ENGINE, rulesVersion: built.rulesVersion, phase, weekNumber: k.week });
       k.sessions.filter(s => s.type !== 'race').forEach(s => {
-        const e = base(s.day, s.sport + '-' + s.type), gap = Math.min(...bRaces.map(d => Math.abs(Date.parse(d) - Date.parse(e.date)) / 86400000));
-        if (gap === 0) return; // the race is the session that day
-        if (gap <= 3) s = Object.assign({}, s, { min: Math.max(20, Math.round(Math.min(s.min, 90) * 0.6)), hard: 0, type: 'easy' });
+        const e = base(s.day, s.sport + '-' + s.type);
         const w = workout(s, share);
         Object.assign(e, { type: SPORT[s.sport][1], discipline: s.sport, load: w.load, sessionName: w.name, duration: w.duration, templateWorkout: { name: w.name, duration: w.duration, steps: w.steps } });
-        if (gap <= 3) e.bRaceWindow = true;
+        if (s.trip) e.trip = s.trip;
         if (w.test) { e.isThresholdTest = true; e.thresholdTestType = w.test; }
         out.push(e);
       });
       // Strength goes on hard days so easy days stay easy.
       const hard = s => s.sport !== 'swim' && (s.hard > 0 || s.type === 'test') && s.type !== 'long';
-      const liftDays = [...new Set(k.sessions.filter(s => hard(s) && s.sport === 'bike').concat(k.sessions.filter(hard)).map(s => s.day))].slice(0, k.raceWeek ? 0 : Math.min(lifts, k.strength));
+      const liftDays = [...new Set(k.sessions.filter(s => hard(s) && s.sport === 'bike').concat(k.sessions.filter(hard)).map(s => s.day))].filter(d => !k.noStrength.includes(d)).slice(0, k.raceWeek ? 0 : Math.min(lifts, k.strength));
       liftDays.forEach(day => {
-        const e = base(day, 'strength'); if (bRaces.some(d => Math.abs(Date.parse(d) - Date.parse(e.date)) <= 3 * 86400000)) return;
+        const e = base(day, 'strength');
         const b = root._buildStrengthForPlan(++liftNo, PHASE[k.phase]);
         out.push(Object.assign(e, { type: 'weightlifting', discipline: 'strength', load: 'moderate', sessionName: b.name, duration: b.duration, exercises: b.exercises }));
       });
@@ -154,6 +153,13 @@
       return `<div class="ob-v2-week-day-row"><div class="ob-v2-week-day-label">${d}</div><div class="ob-v2-week-day-workouts">${chips || '<div class="ob-v2-mini-wk ob-v2-mini-rest">Rest</div>'}</div></div>`;
     }).join('') + '</div>';
   }
+  const LEVEL = { lighter: ['Train less', 'About a third less than normal, with a little harder work.'], rest: ['Rest week', 'Short, easy sessions only. No long or hard workouts.'], off: ['Completely off', 'No training.'] };
+  const nice = iso => new Date(iso + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  function aroundHtml(race) {
+    const now = today(), trips = ((race.triInputs || {}).timeOff || []).filter(t => t.end >= now).map(t => [t.start, t.name || 'Time off', `${nice(t.start)} to ${nice(t.end)} · ${LEVEL[t.level][0]}`]);
+    const races = secondaryRaces(race).filter(r => r.date >= now).map(r => [r.date, r.name || 'Race', `${nice(r.date)} · Easier before and after`]);
+    return trips.concat(races).sort((a, b) => a[0] < b[0] ? -1 : 1).map(r => `<div class="ob-v2-week-day-row"><div class="ob-v2-week-day-label" style="min-width:104px">${esc(r[1])}</div><div class="ob-v2-week-day-workouts">${esc(r[2])}</div></div>`).join('');
+  }
   function previewHtml(race) {
     const p = plan(race), load = p.weeks.filter(k => k.kind === 'load'), top = load.reduce((a, k) => k.hours >= a.hours ? k : a, load[0]);
     const row = ph => { const w = p.weeks.filter(k => k.phase === ph); if (!w.length) return ''; const h = w.filter(k => k.kind !== 'recovery' && !k.raceWeek).map(k => k.hours); const lo = Math.min(...h), hi = Math.max(...h);
@@ -163,6 +169,7 @@
     return '<div class="ob-v2-section-label">Your plan at a glance</div><div class="ob-v2-week-preview">' + Object.keys(PHASE).map(row).join('') + '</div>' +
       `<p class="ob-v2-subtitle">Biggest week: ${top.hours} hours. Longest ride: ${hm(Math.max(...p.weeks.map(k => k.longRide)))}. Longest run: ${hm(Math.max(...p.weeks.map(k => k.longRun)))}. About 80% of your training is easy, and every third or fourth week is lighter.</p>` +
       `<p class="ob-v2-subtitle">Your level: ${esc(p.input.level)}. ` + ['swim', 'bike', 'run'].map(k => name[k] + ' ' + (s[k] == null ? 'not tested yet' : s[k] + '/99')).join(', ') + '.' + (p.weakSport ? ` ${name[p.weakSport.sport]} gets extra attention because it trails your other sports.` : '') + '</p>' +
+      (p.weeks.some(k => k.tripDays || k.bRace) ? '<div class="ob-v2-section-label">Planned around</div><div class="ob-v2-week-preview">' + aroundHtml(race) + '</div>' : '') +
       flags.map(f => `<div class="ob-v2-callout ob-v2-callout--warning">${esc(f)}</div>`).join('') +
       `<div class="ob-v2-section-label">Week 1 · ${p.weeks[0].hours} hours</div>` + weekHtml(p.weeks[0]) + `<div class="ob-v2-section-label">Biggest week · ${top.hours} hours</div>` + weekHtml(top);
   }
@@ -172,6 +179,6 @@
     return out;
   }
 
-  const api = { ENGINE, enabled, isTriathlon, handles, readAthlete, plan, workout, stepMin, entriesFor, raceEntry, replacement, previewHtml, sampleSchedule, today };
+  const api = { ENGINE, enabled, isTriathlon, handles, readAthlete, plan, workout, stepMin, entriesFor, raceEntry, replacement, previewHtml, sampleSchedule, today, LEVEL, esc, nice };
   root.TriathlonPlan = api; if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

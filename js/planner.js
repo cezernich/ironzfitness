@@ -2087,6 +2087,17 @@ function _escapeHtml(str) {
   return String(str).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
 }
 
+// Rebuild the triathlon-engine plan after a secondary race is added, changed or removed.
+// Returns false when the athlete's A race doesn't use that engine.
+function _refreshSteadyPlan() {
+  const now = new Date(), today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  const race = loadEvents().find(e => e && e.planEngine && e.date >= today && String(e.priority || "A").toUpperCase() === "A");
+  if (!race) return false;
+  _regeneratePlanForRace(race);
+  return true;
+}
+if (typeof window !== "undefined") window._refreshSteadyPlan = _refreshSteadyPlan;
+
 /**
  * checkARacePromotion()
  * If the A race has passed and there are remaining B races:
@@ -2594,6 +2605,7 @@ function renderTrainingInputs() {
         ${race.courseNotes ? `<div class="race-card-detail" style="font-style:italic">${_escapeHtml(race.courseNotes)}</div>` : ""}
         ${tags ? `<div class="race-tags">${tags}</div>` : ""}
         ${gearBtnHtml}
+        ${race.planEngine && window.TriathlonTimeOff ? `<button class="gear-checklist-btn" onclick="TriathlonTimeOff.openDialog('${race.id}')"><span>Trips and time off</span></button>` : ""}
         <div class="race-card-footer">
           <button class="race-date-badge race-date-badge--editable" onclick="editEvent('${race.id}')" title="Edit name / date">${formatDisplayDate(race.date)}</button>
           <span class="race-countdown">${label}</span>
@@ -3025,6 +3037,7 @@ function removeTrainingInput(kind, id) {
     // Re-run the promotion/integrity check so a surviving B race gets a
     // full rebuild (same cascade deleteEvent uses).
     checkARacePromotion();
+    if (deleted && !deleted.planEngine) _refreshSteadyPlan();
     renderRaceEvents();
     renderTrainingConflicts();
     if (typeof renderCalendar === "function") renderCalendar();
@@ -6046,13 +6059,14 @@ function _saveEditedRace(raceId) {
 
   saveEvents(events);
 
-  if (race.planEngine) {
-    if (!_regeneratePlanForRace(race)) return;
+  // A secondary race never gets its own plan while the triathlon engine is running the season.
+  if (race.planEngine ? _regeneratePlanForRace(race) : (String(race.priority || "A").toUpperCase() !== "A" && _refreshSteadyPlan())) {
     document.getElementById("edit-race-overlay")?.remove();
     if (typeof renderTrainingInputs === "function") renderTrainingInputs();
     if (typeof renderCalendar === "function") renderCalendar();
     return;
   }
+  if (race.planEngine) return; // rebuild failed: the old plan is kept and the athlete has been told
 
   // Regenerate training plan for this race
   const newEntries = typeof generateTrainingPlan === "function" ? generateTrainingPlan(race) : [];
@@ -6139,6 +6153,7 @@ function deleteEvent(id) {
   // empty. checkARacePromotion now regenerates for any A race that's
   // missing a plan, and promotes from B/C when no A survives.
   checkARacePromotion();
+  if (deleted && !deleted.planEngine) _refreshSteadyPlan();
 
   renderRaceEvents();
   renderTrainingConflicts();
