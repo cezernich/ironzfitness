@@ -368,17 +368,41 @@
     return { budget: wk.hardMinutes, used, sessions, changes };
   }
 
-  // Which side of the easy line was it? Uses the best metric the athlete has.
+  // ---- Zones ----
+  // Run threshold pace in seconds per mile, from a threshold test or a 5K.
+  const thresholdPace = (a, R) => a.thresholdSecPerMile || (a.run5kSec ? a.run5kSec / 3.10686 * R.zones.thresholdPaceOver5k : null);
+  // The athlete's six zones per sport, in watts, seconds per mile or seconds per 100. lo/hi are null at the open ends.
+  // Pace zones run fastest to slowest the other way round, so for pace lo is the slower edge.
+  function zones(a, R) {
+    const Z = R.zones, band = (anchor, b, round) => [null].concat(b).map((x, i, all) => ({ zone: i + 1, name: Z.names[i],
+      lo: x == null ? null : round(anchor * x), hi: i + 1 < all.length ? round(anchor * all[i + 1]) : null }));
+    const out = {}, thr = thresholdPace(a, R), r = Math.round;
+    if (a.ftp) out.bike = band(a.ftp, Z.bikePctFtp, r).map((z, i) => Object.assign(z, { lo: z.lo == null ? null : z.lo + (i > 0 ? 1 : 0) }));
+    if (thr) out.run = band(thr, Z.runPctThresholdPace, r);
+    if (a.cssSecPer100) out.swim = band(a.cssSecPer100, Z.swimPctCssPace, r);
+    ['run', 'bike'].forEach(s => { const l = a.lthr && a.lthr[s]; if (l) out[s + 'Hr'] = band(l, Z.hrPctLthr[s], r).slice(0, 5); });
+    return out;
+  }
+  // Race-day targets for this race and level.
+  function raceTargets(raceType, level, a, R) {
+    const T = R.raceTargets, z = zones(a, R), pct = T.bikePctFtp[raceType] && T.bikePctFtp[raceType][level];
+    if (!pct) return null;
+    const out = { bike: { pctFtp: pct, watts: a.ftp ? pct.map(x => Math.round(a.ftp * x)) : null } };
+    ['run', 'swim'].forEach(s => { const zr = T[s + 'Zones'][raceType][level], band = z[s];
+      out[s] = { zones: zr, range: band ? [band[zr[1] - 1].hi, band[zr[0] - 1].lo] : null }; }); // fast edge, slow edge
+    return out;
+  }
+  // Which side of the easy line was it? Uses the best metric the athlete has. The line is the top of Z2.
   function lowCeiling(sport, a, R) {
-    const Z = R.lowCeiling;
+    const Z = R.lowCeiling, top = R.zones;
     for (const m of Z.metricOrder[sport]) {
-      if (sport === 'swim' && a.cssSecPer100) return { metric: 'pace', secPer100: Math.round(a.cssSecPer100 / Z.swimPctCssSpeed) };
-      if (sport === 'bike' && m === 'power' && a.ftp) return { metric: 'power', watts: Math.round(a.ftp * Z.bikePctFtp) };
-      if (sport === 'run' && m === 'pace' && a.thresholdSecPerMile) return { metric: 'pace', secPerMile: Math.round(a.thresholdSecPerMile / Z.runPctThresholdSpeed) };
-      if (m === 'hr') { const l = a.lthr && a.lthr[sport]; if (l) return { metric: 'hr', bpm: Math.round(l * Z.hrPctLthr), basis: 'LTHR' }; if (a.maxHr) return { metric: 'hr', bpm: Math.round(a.maxHr * Z.hrPctMax), basis: 'max HR' }; }
+      if (sport === 'swim' && a.cssSecPer100) return { metric: 'pace', secPer100: Math.round(a.cssSecPer100 * top.swimPctCssPace[1]) };
+      if (sport === 'bike' && m === 'power' && a.ftp) return { metric: 'power', watts: Math.round(a.ftp * top.bikePctFtp[1]) };
+      if (sport === 'run' && m === 'pace' && thresholdPace(a, R)) return { metric: 'pace', secPerMile: Math.round(thresholdPace(a, R) * top.runPctThresholdPace[1]) };
+      if (m === 'hr') { const l = a.lthr && a.lthr[sport]; if (l) return { metric: 'hr', bpm: Math.round(l * top.hrPctLthr[sport][1]), basis: 'LTHR' }; if (a.maxHr) return { metric: 'hr', bpm: Math.round(a.maxHr * Z.hrPctMax), basis: 'max HR' }; }
     }
     return { metric: 'rpe', max: 4 };
   }
-  const api = { generate, trainingDays, rideTarget, scoreAthlete, weakSport, midweek, lowCeiling, layout };
+  const api = { generate, trainingDays, rideTarget, scoreAthlete, weakSport, midweek, lowCeiling, zones, raceTargets, layout };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.TriathlonEngine = api;
 })(typeof window !== 'undefined' ? window : globalThis);

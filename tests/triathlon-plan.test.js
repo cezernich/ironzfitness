@@ -63,6 +63,15 @@ delete store.events;
   const d = (athlete, goal) => T.defaultDays({ ...race, goal, triInputs: { athlete } });
   assert.deepStrictEqual([d(fit, 'finish'), d(fit, 'pr'), d({ age: 36 }, 'finish'), d({ age: 36 }, 'get_faster'), d({ age: 36 }, 'pr'), d(slow, 'pr')], [7, 7, 6, 7, 7, 6]); }
 
+// Each step shows its target in the athlete's own numbers, and race-day targets are in the preview.
+{ const fit = { ftp: 250, cssSecPer100: 107, run5kSec: 1200 }, r = { ...race, triInputs: { athlete: fit, strengthPerWeek: 0 } }, Z = T.zonesFor(r);
+  assert.deepStrictEqual([T.targetText(Z, 'bike', 2), T.targetText(Z, 'run', 1), T.targetText(Z, 'run', 4), T.targetText(Z, 'swim', 6)], ['139-188 W', 'slower than 8:48/mi', '6:45-7:14/mi', 'faster than 1:41/100m']);
+  const steps = plain(T.entriesFor(r, T.plan(r))).flatMap(e => e.templateWorkout ? e.templateWorkout.steps : []);
+  assert(steps.length && steps.filter(q => q.zone).every(q => q.target), 'every zoned step has a target');
+  assert(T.previewHtml(r).includes('Race-day targets'));
+  const none = { ...race, triInputs: { athlete: {}, strengthPerWeek: 0 } };
+  assert(plain(T.entriesFor(none, T.plan(none))).flatMap(e => e.templateWorkout ? e.templateWorkout.steps : []).every(q => !q.target), 'untested athletes get zones by feel only'); }
+
 // Trips reach the calendar, and the preview says what the plan works around.
 for (const level of ['lighter', 'rest', 'off']) {
   const r = { ...race, triInputs: { bySport: { swim: 0.5, bike: 2, run: 2.5 }, strengthPerWeek: 2, timeOff: [{ name: 'Ski <trip>', start: day(14), end: day(20), level, sports: level === 'off' ? undefined : ['run', 'swim'] }] } };

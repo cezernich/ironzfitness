@@ -79,7 +79,23 @@ const P = E.generate({ raceType:'ironman', level:'intermediate', goal:'pr', curr
 const wk = P.weeks.find(k => k.stage === 'peak' && k.kind === 'load');
 const m = E.midweek(wk, [{ hard: wk.hardMinutes }], 'Wed'); A(m.sessions.every(s => s.hard === 0));
 A.strictEqual(E.midweek(wk, [{ hard: 0 }], 'Mon').changes.length, 0);
-A.strictEqual(E.lowCeiling('run', { maxHr: 190 }, R).bpm, 148); A.strictEqual(E.lowCeiling('bike', { maxHr: 190, ftp: 250 }, R).metric, 'power');
+A.strictEqual(E.lowCeiling('run', { maxHr: 190 }, R).bpm, 148);
+// IronZ zones: six per pace or power sport, five for heart rate, in order, and the easy line is the top of Z2.
+{ const a = { ftp: 250, cssSecPer100: 107, run5kSec: 1200, lthr: { run: 170, bike: 165 } }, z = E.zones(a, R);
+  A.deepStrictEqual(Object.keys(z).sort(), ['bike', 'bikeHr', 'run', 'runHr', 'swim']);
+  A.deepStrictEqual(z.bike.map(b => [b.lo, b.hi]), [[null, 138], [139, 188], [189, 225], [226, 263], [264, 300], [301, null]]);
+  for (const s of ['run', 'swim']) { A.strictEqual(z[s].length, 6); z[s].slice(1, 5).forEach(b => A(b.lo > b.hi, s + ' pace gets faster through the zones')); }
+  A.strictEqual(z.runHr.length, 5); A.strictEqual(z.runHr[4].hi, null);
+  A.strictEqual(E.lowCeiling('bike', a, R).watts, z.bike[1].hi); A.strictEqual(E.lowCeiling('run', a, R).secPerMile, z.run[1].hi); A.strictEqual(E.lowCeiling('swim', a, R).secPer100, z.swim[1].hi);
+  A.strictEqual(E.lowCeiling('run', { lthr: { run: 170 } }, R).bpm, 153);
+  A.deepStrictEqual(E.zones({}, R), {}, 'no tests, no zones');
+  // Race targets: shorter races and stronger athletes ride harder, and age-group Ironman pacing stays in Z2.
+  const L = ['beginner', 'intermediate', 'advanced'], T = ['ironman', 'halfIronman', 'olympic', 'sprint'];
+  for (const t of T) for (const l of L) { const x = E.raceTargets(t, l, a, R); A(x.bike.pctFtp[0] < x.bike.pctFtp[1] && x.bike.watts[0] < x.bike.watts[1]); A(x.run.range[0] < x.run.range[1]); }
+  for (let i = 1; i < T.length; i++) A(E.raceTargets(T[i], 'intermediate', a, R).bike.pctFtp[0] > E.raceTargets(T[i - 1], 'intermediate', a, R).bike.pctFtp[0]);
+  for (let i = 1; i < L.length; i++) A(E.raceTargets('ironman', L[i], a, R).bike.pctFtp[0] > E.raceTargets('ironman', L[i - 1], a, R).bike.pctFtp[0]);
+  A(E.raceTargets('ironman', 'intermediate', a, R).bike.pctFtp[1] <= R.zones.bikePctFtp[1], 'Ironman bike target stays in Z2 below advanced');
+  A.strictEqual(E.raceTargets('ironman', 'beginner', {}, R).bike.watts, null); A.strictEqual(E.raceTargets('fiveK', 'beginner', a, R), null); } A.strictEqual(E.lowCeiling('bike', { maxHr: 190, ftp: 250 }, R).metric, 'power');
 const sc = (o) => E.scoreAthlete(Object.assign({ age: 30, sex: 'male' }, o), R);
 A.strictEqual(sc({ swim400Sec: 420, swim200Sec: 200 }).scores.swim, sc({ cssSecPer100: 110 }).scores.swim);
 A.strictEqual(sc({ ftp: 263, weightKg: 75.14 }).scores.bike, 67); A.strictEqual(sc({ run5kSec: 1920 }).scores.run, 33);
