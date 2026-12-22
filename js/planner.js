@@ -1938,13 +1938,11 @@ function removeConflictingSchedule(schedType, raceCat) {
 }
 
 /** Removes a race event and its training plan (resolves race side of conflict)
- *  by delegating to deleteEvent() so the full cascade runs: plan filtering,
- *  A-race promotion for surviving races, and every relevant re-render. */
+ *  through Your Plan, which asks first and refreshes everything. */
 function removeConflictingRace(raceId, raceCat) {
   const race = loadEvents().find(e => e.id === raceId);
   if (!race) return;
-  if (!confirm(`Remove the race "${race.name}" and its generated training plan?`)) return;
-  deleteEvent(raceId);
+  window.YourPlan.remove(raceId); // asks first
 }
 
 // ─── Training Inputs section ──────────────────────────────────────────────────
@@ -2098,64 +2096,8 @@ function _refreshSteadyPlan() {
 }
 if (typeof window !== "undefined") window._refreshSteadyPlan = _refreshSteadyPlan;
 
-/**
- * checkARacePromotion()
- * If the A race has passed and there are remaining B races:
- * - If exactly one B race remains, auto-promote it to A
- * - If multiple B races remain, prompt the user to pick
- */
-function checkARacePromotion() {
-  const todayStr = new Date().toISOString().slice(0, 10);
-  const events = loadEvents();
-  const upcoming = events.filter(e => e.date >= todayStr);
-  if (upcoming.length === 0) return; // no races at all
-
-  const plan = loadTrainingPlan();
-  const hasPlanFor = id => plan.some(p => p && p.raceId === id);
-  const priority = e => (e.priority || "A").toUpperCase();
-  const aRaces = upcoming.filter(e => priority(e) === "A");
-
-  if (aRaces.length > 0) {
-    // A race(s) still exist. The calendar can go empty when the deleted
-    // race was the one that actually drove plan generation, even though a
-    // sibling A race survives (legacy data could have two A races, or the
-    // original plan was attributed only to the now-deleted race's id).
-    // Regenerate for any A race with no surviving plan entries.
-    let regenerated = false;
-    for (const a of aRaces) {
-      if (!hasPlanFor(a.id)) {
-        _regeneratePlanForRace(a);
-        regenerated = true;
-      }
-    }
-    if (regenerated && typeof renderCalendar === "function") renderCalendar();
-    return;
-  }
-
-  // No A race left. Promote the best remaining candidate.
-  const bRaces = upcoming.filter(e => priority(e) === "B");
-  // Prefer B-races; fall back to anything upcoming (C or missing priority)
-  // so deletion never leaves the user with races on the calendar but no
-  // plan driving any of them.
-  const candidates = bRaces.length > 0 ? bRaces : upcoming.slice();
-  if (candidates.length === 0) return;
-
-  if (candidates.length === 1) {
-    const race = events.find(e => e.id === candidates[0].id);
-    if (race) {
-      race.priority = "A";
-      saveEvents(events);
-      _regeneratePlanForRace(race);
-      if (typeof renderCalendar === "function") renderCalendar();
-    }
-  } else {
-    _showARacePromotionModal(candidates, events);
-  }
-}
-
-// Regenerates the training plan for a race and persists it. Used after
-// B→A promotion (either auto or user-chosen) so the newly-primary race
-// gets a full build-out instead of only its original B-race taper window.
+// Regenerates the training plan for a race and persists it. Used when
+// the athlete changes or switches their main race in Your Plan.
 //
 // If the user has an active onboarding-v2 workout schedule that already
 // covers the race arc, we skip the trainingPlan write entirely — the
@@ -2441,50 +2383,6 @@ if (typeof window !== "undefined") {
   window.consumePendingPlanRegen = consumePendingPlanRegen;
 }
 
-function _showARacePromotionModal(bRaces, allEvents) {
-  let overlay = document.getElementById("a-race-promotion-overlay");
-  if (overlay) overlay.remove();
-
-  overlay = document.createElement("div");
-  overlay.id = "a-race-promotion-overlay";
-  overlay.className = "quick-entry-overlay is-open";
-  overlay.style.cssText = "display:flex;z-index:10001";
-
-  const buttons = bRaces.map(r => {
-    const cfg = RACE_CONFIGS[r.type];
-    const label = r.name || (cfg ? cfg.label : r.type);
-    const dateStr = typeof formatDisplayDate === "function" ? formatDisplayDate(r.date) : r.date;
-    return `<button class="swap-alt-btn" onclick="_promoteToARace('${r.id}')">
-      <span class="swap-alt-name">${_escapeHtml(label)}</span>
-      <span class="swap-alt-muscles">${dateStr}</span>
-    </button>`;
-  }).join("");
-
-  overlay.innerHTML = `
-    <div class="quick-entry-modal" style="max-width:400px;padding:24px">
-      <h3 style="margin:0 0 8px">Your A Race has passed</h3>
-      <p style="margin:0 0 16px;color:var(--color-text-muted);font-size:0.85rem">Which race should be your new primary goal?</p>
-      ${buttons}
-    </div>
-  `;
-
-  document.body.appendChild(overlay);
-}
-
-function _promoteToARace(raceId) {
-  const events = loadEvents();
-  const race = events.find(e => e.id === raceId);
-  if (race) {
-    race.priority = "A";
-    saveEvents(events);
-    _regeneratePlanForRace(race);
-  }
-  document.getElementById("a-race-promotion-overlay")?.remove();
-  if (typeof renderTrainingInputs === "function") renderTrainingInputs();
-  if (typeof renderRaceEvents === "function") renderRaceEvents();
-  if (typeof renderTrainingBlocksSection === "function") renderTrainingBlocksSection();
-  if (typeof renderCalendar === "function") renderCalendar();
-}
 
 // Open the triathlon gear checklist modal for a given race id. Resolves the
 // race object from the events store and hands it to GearChecklistModal.
@@ -2506,9 +2404,6 @@ function _openGearChecklist(raceId) {
 function renderTrainingInputs() {
   const container = document.getElementById("training-inputs-list");
   if (!container) return;
-
-  // Check if A race needs promotion
-  checkARacePromotion();
 
   const todayStr  = new Date().toISOString().slice(0, 10);
   const races     = loadEvents().filter(e => e.date > todayStr);
@@ -2572,69 +2467,19 @@ function renderTrainingInputs() {
   }
 
   if (races.length === 0 && schedules.length === 0 && buildPlans.length === 0 && coachPlans.length === 0 && notes.length === 0 && imported.length === 0) {
-    container.innerHTML = `<p class="empty-msg" style="margin-bottom:12px">No active training inputs yet. Add a race or generate a plan to see them here.</p>`;
+    container.innerHTML = `<p class="empty-msg" style="margin-bottom:12px">You don't have a plan yet. Tap Build My Plan to start.</p>`;
     return;
   }
 
   let html = '<div class="ti-cards">';
 
-  // ── Race cards ──
-  const _goalLabels = { finish: "Finish", time: "Time goal", compete: "Compete" };
-  races.forEach(race => {
-    const cfg      = RACE_CONFIGS[race.type];
-    const priority = (race.priority || "A").toUpperCase();
-    const rd       = new Date(race.date + "T00:00:00");
-    const today    = new Date(); today.setHours(0, 0, 0, 0);
-    const daysLeft = Math.ceil((rd - today) / (1000 * 60 * 60 * 24));
-    const weeks    = Math.floor(daysLeft / 7);
-    const label    = daysLeft <= 0 ? "Race day!" : weeks > 0 ? `${weeks} week${weeks !== 1 ? "s" : ""} away` : `${daysLeft} day${daysLeft !== 1 ? "s" : ""} away`;
-
-    // Level tag (Beginner/Intermediate/Advanced) was dropped from the race
-    // card — it surfaced internal classification as a label on the
-    // athlete's race, which read as judgmental rather than informative.
-    const tags = [
-      race.daysPerWeek ? `${race.daysPerWeek}× / week` : null,
-      race.runGoal ? _goalLabels[race.runGoal] : null,
-    ].filter(Boolean).map(t => `<span class="race-tag">${t}</span>`).join("");
-
-    // Triathlon gear checklist button — only shown for triathlon race types
-    let gearBtnHtml = "";
+  // ── Race cards ── main race first, then tune-ups (js/your-plan.js)
+  html += window.YourPlan.cards(race => {
     try {
-      if (typeof GearChecklist !== "undefined" && GearChecklist.isTriathlon(race)) {
-        const prog = GearChecklist.progressFor(race.id);
-        const progLabel = prog.total > 0 ? `${prog.checked}/${prog.total} items` : "Open checklist";
-        gearBtnHtml = `
-          <button class="gear-checklist-btn" onclick="_openGearChecklist('${race.id}')" title="Race day gear checklist">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m9 14 2 2 4-4"/></svg>
-            <span>Gear Checklist</span>
-            <span class="gear-checklist-btn-count">${progLabel}</span>
-          </button>`;
-      }
-    } catch (e) { /* module not loaded — skip the button */ }
-
-    html += `
-      <div class="race-card">
-        <div class="race-card-top">
-          <span class="race-priority-badge priority-${priority.toLowerCase()}">${priority} Race</span>
-          <div class="ti-card-actions">
-            <button class="ti-edit-btn" onclick="tiEditRace('${race.id}')" title="Edit race">Edit</button>
-            <button class="delete-btn" onclick="removeTrainingInput('race','${race.id}')" title="Remove race"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4c0-1.1.9-2 2-2h4a2 2 0 012 2v2"/><path d="M19 6v12a2 2 0 01-2 2H7a2 2 0 01-2-2V6"/></svg></button>
-          </div>
-        </div>
-        <button class="race-card-name race-card-name--editable" onclick="editEvent('${race.id}')" title="Edit name / date">${_escapeHtml(race.name || (cfg ? cfg.label : race.type))}</button>
-        <div class="race-card-meta">${cfg ? cfg.label : race.type}</div>
-        ${race.location ? `<div class="race-card-detail">${_escapeHtml(race.location)}</div>` : ""}
-        ${race.elevation ? `<div class="race-card-detail">Elevation: +${race.elevation} ft</div>` : ""}
-        ${race.avgTemp ? `<div class="race-card-detail">Avg Temp: ${race.avgTemp}°F</div>` : ""}
-        ${race.courseNotes ? `<div class="race-card-detail" style="font-style:italic">${_escapeHtml(race.courseNotes)}</div>` : ""}
-        ${tags ? `<div class="race-tags">${tags}</div>` : ""}
-        ${gearBtnHtml}
-        ${race.planEngine && window.TriathlonTimeOff ? `<button class="gear-checklist-btn" onclick="TriathlonTimeOff.openDialog('${race.id}')"><span>Trips and time off</span></button>` : ""}
-        <div class="race-card-footer">
-          <button class="race-date-badge race-date-badge--editable" onclick="editEvent('${race.id}')" title="Edit name / date">${formatDisplayDate(race.date)}</button>
-          <span class="race-countdown">${label}</span>
-        </div>
-      </div>`;
+      if (typeof GearChecklist === "undefined" || !GearChecklist.isTriathlon(race)) return "";
+      const prog = GearChecklist.progressFor(race.id);
+      return `<button type="button" class="yp-btn" onclick="_openGearChecklist('${race.id}')">Gear checklist${prog.total > 0 ? ` (${prog.checked}/${prog.total})` : ""}</button>`;
+    } catch (e) { return ""; }
   });
 
   // ── Coach plan cards ── read-only summary tile for each active
@@ -2789,19 +2634,6 @@ function renderTrainingInputs() {
   container.innerHTML = html;
 }
 
-/** Open the race for editing. Prefers the full Build Plan wizard (so the
- *  user can edit their weekly schedule / sports / long days / thresholds
- *  alongside race metadata) and falls back to the legacy race-only form
- *  when onboarding-v2 isn't loaded. */
-function tiEditRace(id) {
-  if (typeof window !== "undefined"
-      && window.OnboardingV2
-      && typeof window.OnboardingV2.openBuildPlanEdit === "function") {
-    window.OnboardingV2.openBuildPlanEdit(null);
-    return;
-  }
-  editEvent(id);
-}
 
 /** Edit an imported plan — full session editor */
 function editImportedPlan(planId) {
@@ -3006,66 +2838,7 @@ function removeTrainingInput(kind, id) {
   const todayStr = new Date().toISOString().slice(0, 10);
   const meta = typeof loadCompletionMeta === "function" ? loadCompletionMeta() : {};
 
-  if (kind === "race") {
-    if (!confirm("Remove this race and its training plan? Past completed sessions will be kept.")) return;
-    const deleted = loadEvents().find(e => e.id === id);
-    saveEvents(loadEvents().filter(e => e.id !== id));
-    saveTrainingPlanData(loadTrainingPlan().filter(e => {
-      if (e.raceId !== id) return true;       // different race — keep
-      if (e.date < todayStr) return true;      // past — keep
-      if (e.date === todayStr) {               // today — keep only if completed
-        const sessionId = `session-plan-${e.date}-${e.raceId}`;
-        return !!meta[sessionId];
-      }
-      return false;                            // future — remove
-    }));
-    // Onboarding v2 plans live in workoutSchedule (not trainingPlan) and
-    // tag every session with raceId. Mirror the same past-keep/future-drop
-    // cascade there so deleting the race actually removes its plan.
-    try {
-      const existingSched = (() => { try { return JSON.parse(localStorage.getItem("workoutSchedule")) || []; } catch { return []; } })();
-      const filteredSched = existingSched.filter(e => {
-        if (!e || e.raceId !== id) return true;
-        if (e.date < todayStr) return true;
-        if (e.date === todayStr) {
-          const sessionId = `session-sw-${e.id}`;
-          return !!meta[sessionId];
-        }
-        return false;
-      });
-      if (filteredSched.length !== existingSched.length) {
-        localStorage.setItem("workoutSchedule", JSON.stringify(filteredSched));
-        if (typeof DB !== "undefined" && DB.syncSchedule) DB.syncSchedule();
-      }
-    } catch (e) { console.warn("[removeTrainingInput:race] workoutSchedule scrub failed", e && e.message); }
-    // Scrub the Build Plan flow's raceEvents store so the deleted race
-    // can't leak back through openBuildPlan's state-restore path (which
-    // reads raceEvents[0] into _state.currentRace and could re-append
-    // it to `events` on the next _confirmAndSavePlan).
-    try {
-      const raw = localStorage.getItem("raceEvents");
-      if (raw) {
-        const arr = JSON.parse(raw) || [];
-        const filtered = arr.filter(r => {
-          if (!r) return false;
-          if (r.id === id) return false;
-          if (deleted && r.name === deleted.name && r.date === deleted.date) return false;
-          return true;
-        });
-        if (filtered.length !== arr.length) {
-          localStorage.setItem("raceEvents", JSON.stringify(filtered));
-          if (typeof DB !== "undefined" && DB.syncKey) DB.syncKey("raceEvents");
-        }
-      }
-    } catch (e) { console.warn("[removeTrainingInput:race] raceEvents scrub failed", e && e.message); }
-    // Re-run the promotion/integrity check so a surviving B race gets a
-    // full rebuild (same cascade deleteEvent uses).
-    checkARacePromotion();
-    if (deleted && !deleted.planEngine) _refreshSteadyPlan();
-    renderRaceEvents();
-    renderTrainingConflicts();
-    if (typeof renderCalendar === "function") renderCalendar();
-  } else if (kind === "schedule") {
+  if (kind === "schedule") {
     if (!confirm("Remove this schedule and all its future sessions?")) return;
     const existing = (() => { try { return JSON.parse(localStorage.getItem("workoutSchedule")) || []; } catch { return []; } })();
     const before = existing.length;
@@ -5944,246 +5717,10 @@ function saveRace() {
   if (typeof renderTrainingBlocksSection === "function") renderTrainingBlocksSection();
 }
 
-/**
- * Opens the Build-a-Plan flow (bp-v2-5 Weekly Schedule) pre-loaded with
- * the user's current schedule and race context. This is the preferred
- * race edit surface — it lets users actually modify the weekly layout
- * instead of just race metadata (name/date/etc., which editEvent still
- * handles via the banner + A-race promotion flow).
- */
-function editRaceSchedule(id) {
-  if (!window.OnboardingV2 || typeof window.OnboardingV2.openBuildPlanEdit !== "function") {
-    // Fallback to the metadata editor if onboarding module isn't loaded.
-    return editEvent(id);
-  }
-  // openBuildPlanEdit pulls raceEvents, selectedSports, thresholds, etc.
-  // from localStorage — the race we're editing is already there, so we
-  // don't need to pass its id through. The flow lands on bp-v2-5 with
-  // the user's saved buildPlanTemplate pre-filled.
-  window.OnboardingV2.openBuildPlanEdit(null);
-}
-
-/** Opens a clean edit modal for an existing race */
-function editEvent(id) {
-  const race = loadEvents().find(e => e.id === id);
-  if (!race) return;
-
-  const cfg = RACE_CONFIGS[race.type] || {};
-  // Goal is stored under `runGoal` by the legacy Add Race flow and under
-  // `goal` by the onboarding-v2 Build Plan flow. Read both so the Edit
-  // modal reflects whatever the user actually picked.
-  const currentGoal = race.runGoal || race.goal || "finish";
-  const sel = (cur, val) => cur === val ? "selected" : "";
-  const DOW_LABELS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-
-  let overlay = document.getElementById("edit-race-overlay");
-  if (overlay) overlay.remove();
-
-  overlay = document.createElement("div");
-  overlay.id = "edit-race-overlay";
-  overlay.className = "quick-entry-overlay is-open";
-  overlay.style.cssText = "display:flex;z-index:10001";
-  overlay.onclick = function(e) { if (e.target === overlay) overlay.remove(); };
-
-  overlay.innerHTML = `
-    <div class="quick-entry-modal edit-race-modal" style="max-width:460px;padding:24px">
-      <h3 style="margin:0 0 4px">Edit Race</h3>
-      <p style="margin:0 0 18px;color:var(--color-text-muted);font-size:0.82rem">${cfg.label || race.type}</p>
-
-      <div class="form-row" style="margin-bottom:12px">
-        <label>Race Name</label>
-        <input type="text" id="edit-race-name" value="${_escapeHtml(race.name || "")}" placeholder="e.g. Boston Marathon 2026" />
-      </div>
-
-      <div class="form-row" style="margin-bottom:12px">
-        <label>Race Date</label>
-        <input type="date" id="edit-race-date" value="${race.date || ""}" />
-      </div>
-
-      <div class="form-grid" style="margin-bottom:12px">
-        <div class="form-row">
-          <label>Goal</label>
-          <select id="edit-race-goal">
-            <option value="finish"  ${sel(currentGoal, "finish")}>Finish</option>
-            <option value="time"    ${sel(currentGoal, "time")}>Time goal</option>
-            <option value="compete" ${sel(currentGoal, "compete")}>Compete</option>
-          </select>
-        </div>
-        <div class="form-row">
-          <label>Priority</label>
-          <select id="edit-race-priority">
-            <option value="A" ${sel(race.priority, "A")}>A race</option>
-            <option value="B" ${sel(race.priority, "B")}>B race</option>
-          </select>
-        </div>
-      </div>
-
-      <div class="form-grid" style="margin-bottom:12px">
-        <div class="form-row">
-          <label>Days / week</label>
-          <select id="edit-race-days">
-            <option value="">Default</option>
-            ${[3,4,5,6,7].map(n => `<option value="${n}" ${race.daysPerWeek === n ? "selected" : ""}>${n} days</option>`).join("")}
-          </select>
-        </div>
-        <div class="form-row">
-          <label>Long session day</label>
-          <select id="edit-race-longday">
-            <option value="">Default (Sat)</option>
-            ${DOW_LABELS.map((d, i) => `<option value="${i}" ${race.longDay === i ? "selected" : ""}>${d}</option>`).join("")}
-          </select>
-        </div>
-      </div>
-
-      <div class="form-row" style="margin-bottom:16px">
-        <label>Days off <span style="color:var(--color-text-muted);font-weight:500">(can't train)</span></label>
-        <div class="edit-race-dow-grid" id="edit-race-unavail-days">
-          ${DOW_LABELS.map((d, i) => {
-            const isOff = race.unavailableDays && race.unavailableDays.includes(i);
-            return `<button type="button" class="edit-race-dow-btn${isOff ? " is-off" : ""}" data-dow="${i}" onclick="this.classList.toggle('is-off')">${d.slice(0,3)}</button>`;
-          }).join("")}
-        </div>
-      </div>
-
-      <div style="display:flex;gap:8px">
-        <button class="btn-primary" style="flex:1" onclick="_saveEditedRace('${race.id}')">Save changes</button>
-        <button class="btn-secondary" style="flex:1" onclick="document.getElementById('edit-race-overlay').remove()">Cancel</button>
-      </div>
-      <p id="edit-race-msg" class="save-msg" style="margin-top:8px"></p>
-    </div>
-  `;
-
-  document.body.appendChild(overlay);
-}
-
-function _saveEditedRace(raceId) {
-  const events = loadEvents();
-  const race = events.find(e => e.id === raceId);
-  if (!race) return;
-
-  race.name = document.getElementById("edit-race-name")?.value.trim() || race.name;
-  race.date = document.getElementById("edit-race-date")?.value || race.date;
-  // Goal replaced the removed Level dropdown. Write both `runGoal`
-  // (read by generateTrainingPlan) and `goal` (written by the
-  // onboarding-v2 Build Plan flow) so the two paths stay in sync.
-  const goalVal = document.getElementById("edit-race-goal")?.value;
-  if (goalVal) { race.runGoal = goalVal; race.goal = goalVal; }
-  race.priority = document.getElementById("edit-race-priority")?.value || race.priority;
-
-  const days = document.getElementById("edit-race-days")?.value;
-  race.daysPerWeek = days ? parseInt(days) : race.daysPerWeek;
-
-  const longDay = document.getElementById("edit-race-longday")?.value;
-  race.longDay = longDay !== "" ? parseInt(longDay) : race.longDay;
-
-  // Read unavailable days from the new grid of toggle buttons
-  const unavailBtns = document.querySelectorAll("#edit-race-unavail-days .edit-race-dow-btn.is-off");
-  const unavailDays = Array.from(unavailBtns).map(btn => parseInt(btn.dataset.dow));
-  race.unavailableDays = unavailDays.length > 0 ? unavailDays : undefined;
-
-  saveEvents(events);
-
-  // A secondary race never gets its own plan while the triathlon engine is running the season.
-  if (race.planEngine ? _regeneratePlanForRace(race) : (String(race.priority || "A").toUpperCase() !== "A" && _refreshSteadyPlan())) {
-    document.getElementById("edit-race-overlay")?.remove();
-    if (typeof renderTrainingInputs === "function") renderTrainingInputs();
-    if (typeof renderCalendar === "function") renderCalendar();
-    return;
-  }
-  if (race.planEngine) return; // rebuild failed: the old plan is kept and the athlete has been told
-
-  // Regenerate training plan for this race
-  const newEntries = typeof generateTrainingPlan === "function" ? generateTrainingPlan(race) : [];
-  const existingPlan = loadTrainingPlan().filter(e => e.raceId !== raceId);
-  saveTrainingPlanData([...existingPlan, ...newEntries]);
-
-  document.getElementById("edit-race-overlay")?.remove();
-
-  if (typeof renderRaceEvents === "function") renderRaceEvents();
-  if (typeof renderTrainingInputs === "function") renderTrainingInputs();
-  if (typeof renderTrainingBlocksSection === "function") renderTrainingBlocksSection();
-  if (typeof renderCalendar === "function") renderCalendar();
-}
-
 function _cancelEditRace() {
   _editingRaceId = null;
   raceFormState = { step: 1, sport: null, type: null, savedName: "", savedDate: "", savedLevel: "intermediate", savedPriority: "A", savedLongDay: "", savedRunGoal: null, savedReturningFromInjury: null, savedDaysPerWeek: null, savedUnavailableDays: null };
   renderRaceForm();
-}
-
-/**
- * deleteEvent(id)
- * Removes a race event and all its associated plan entries.
- *
- * @param {string} id - race id
- */
-function deleteEvent(id) {
-  const deleted = loadEvents().find(e => e.id === id);
-  const events = loadEvents().filter(e => e.id !== id);
-  saveEvents(events);
-
-  const plan = loadTrainingPlan().filter(e => e.raceId !== id);
-  saveTrainingPlanData(plan);
-
-  // Same cascade into workoutSchedule that removeTrainingInput runs — keeps
-  // past sessions (completion history) and drops today/future entries that
-  // were generated for this race. Today is kept only if already completed.
-  try {
-    const todayStr = new Date().toISOString().slice(0, 10);
-    const meta = typeof loadCompletionMeta === "function" ? loadCompletionMeta() : {};
-    const existingSched = (() => { try { return JSON.parse(localStorage.getItem("workoutSchedule")) || []; } catch { return []; } })();
-    const filteredSched = existingSched.filter(e => {
-      if (!e || e.raceId !== id) return true;
-      if (e.date < todayStr) return true;
-      if (e.date === todayStr) {
-        const sessionId = `session-sw-${e.id}`;
-        return !!meta[sessionId];
-      }
-      return false;
-    });
-    if (filteredSched.length !== existingSched.length) {
-      localStorage.setItem("workoutSchedule", JSON.stringify(filteredSched));
-      if (typeof DB !== "undefined" && DB.syncSchedule) DB.syncSchedule();
-    }
-  } catch (e) { console.warn("[deleteEvent] workoutSchedule scrub failed", e && e.message); }
-
-  // Also scrub the Build Plan flow's own race store (localStorage.raceEvents)
-  // so the deleted race can't leak back through state restore the next time
-  // openBuildPlan() loads _state.currentRace from raceEvents[0]. Without
-  // this, deleting a race from the Active Training Inputs trash icon would
-  // re-surface it on the next Build Plan open and could be re-written into
-  // `events` on the next _confirmAndSavePlan.
-  try {
-    const raw = localStorage.getItem("raceEvents");
-    if (raw) {
-      const arr = JSON.parse(raw) || [];
-      const filtered = arr.filter(r => {
-        if (!r) return false;
-        if (r.id === id) return false;
-        if (deleted && r.name === deleted.name && r.date === deleted.date) return false;
-        return true;
-      });
-      if (filtered.length !== arr.length) {
-        localStorage.setItem("raceEvents", JSON.stringify(filtered));
-        if (typeof DB !== "undefined" && DB.syncKey) DB.syncKey("raceEvents");
-      }
-    }
-  } catch (e) { console.warn("[deleteEvent] raceEvents scrub failed", e && e.message); }
-
-  // Run the promotion + plan-integrity check after every deletion, not
-  // just A-race deletions. Legacy data can have two A races; if the user
-  // deletes the one whose id the plan entries were attributed to, the
-  // surviving A race has no training entries and the calendar goes
-  // empty. checkARacePromotion now regenerates for any A race that's
-  // missing a plan, and promotes from B/C when no A survives.
-  checkARacePromotion();
-  if (deleted && !deleted.planEngine) _refreshSteadyPlan();
-
-  renderRaceEvents();
-  renderTrainingConflicts();
-  if (typeof renderTrainingInputs === "function") renderTrainingInputs();
-  if (typeof renderTrainingBlocksSection === "function") renderTrainingBlocksSection();
-  if (typeof renderCalendar === "function") renderCalendar();
 }
 
 // ─── Render race events list ─────────────────────────────────────────────────
@@ -6216,134 +5753,9 @@ const DISCIPLINE_ICONS = {
   wellness:     ICONS.droplet,
 };
 
-// Small "Next Race" banner that sits at the top of the Training tab so
-// the user's most imminent race is always visible while they're looking
-// at their training inputs. Moved out of the Stats tab on 2026-04-15 —
-// Stats now shows a Completed Races trophy case instead.
-function renderNextRaceBanner() {
-  const container = document.getElementById("training-next-race-banner");
-  if (!container) return;
-  const events = loadEvents();
-  const todayStr = (typeof getTodayString === "function") ? getTodayString() : new Date().toISOString().slice(0, 10);
-  const upcoming = events
-    .filter(e => e.date && e.date >= todayStr)
-    .sort((a, b) => a.date.localeCompare(b.date));
-  if (!upcoming.length) {
-    container.innerHTML = "";
-    return;
-  }
-  const race = upcoming[0];
-  const daysAway = Math.ceil((new Date(race.date + "T00:00:00") - new Date()) / 86400000);
-  const cfg = RACE_CONFIGS[race.type] || {};
-  const iconHtml = (typeof ICONS !== "undefined" && ICONS.flag) ? ICONS.flag : "";
-  const extras = upcoming.slice(1);
-  // The "+N more" badge now expands an inline list below the banner
-  // showing every additional upcoming race, each clickable to open
-  // its edit modal. stopPropagation prevents the parent banner's
-  // onclick (which jumps to the Training tab) from firing.
-  const extraBadge = extras.length > 0
-    ? `<span class="next-race-banner-extra" onclick="event.stopPropagation();toggleNextRaceExtras()">+${extras.length} more</span>`
-    : "";
-  const countdownLabel = daysAway === 0 ? "Race day" : daysAway === 1 ? "1 day to go" : `${daysAway} days to go`;
-
-  const extrasHtml = extras.map(r => {
-    const rcfg = RACE_CONFIGS[r.type] || {};
-    const rDays = Math.ceil((new Date(r.date + "T00:00:00") - new Date()) / 86400000);
-    const rLabel = rDays === 0 ? "Race day" : rDays === 1 ? "1 day" : `${rDays} days`;
-    const rPriority = (r.priority || "A").toUpperCase();
-    return `
-      <div class="next-race-banner-extra-row" onclick="event.stopPropagation();editEvent('${r.id}')">
-        <span class="next-race-extra-priority priority-${rPriority.toLowerCase()}">${rPriority}</span>
-        <div class="next-race-extra-text">
-          <div class="next-race-extra-name">${_escapeHtml(r.name || rcfg.label || r.type)}</div>
-          <div class="next-race-extra-meta">${_escapeHtml(rcfg.label || r.type)} · ${formatDisplayDate(r.date)}</div>
-        </div>
-        <span class="next-race-extra-days">${rLabel}</span>
-      </div>`;
-  }).join("");
-
-  container.innerHTML = `
-    <div class="next-race-banner-wrap">
-      <div class="next-race-banner" onclick="showTab('training');toggleSection('section-build-plan',true)">
-        <span class="next-race-banner-icon">${iconHtml}</span>
-        <div class="next-race-banner-text">
-          <div class="next-race-banner-name">${_escapeHtml(race.name)}</div>
-          <div class="next-race-banner-meta">${_escapeHtml(cfg.label || race.type)} · ${formatDisplayDate(race.date)}</div>
-        </div>
-        <div class="next-race-banner-countdown">${countdownLabel}</div>
-        ${extraBadge}
-      </div>
-      ${extras.length > 0 ? `<div class="next-race-banner-extras" id="next-race-banner-extras" style="display:none">${extrasHtml}</div>` : ""}
-    </div>
-  `;
-}
-
-function toggleNextRaceExtras() {
-  const el = document.getElementById("next-race-banner-extras");
-  if (!el) return;
-  el.style.display = el.style.display === "none" ? "" : "none";
-}
-
+// Races show in Your Plan. Kept under this name because many screens call it after a race changes.
 function renderRaceEvents() {
-  // Keep the Next Race banner in sync whenever the race list is rerendered.
-  try { renderNextRaceBanner(); } catch {}
-  const container = document.getElementById("race-events-list");
-  if (!container) return;
-
-  // The Build a Plan list is for races that still need a training plan —
-  // i.e. upcoming events. Past races (date < today, OR explicitly flagged
-  // isPastRace via the Add Past Race trophy-case flow) belong in the
-  // Stats trophy case, not here, so filter them out.
-  const todayStr = (typeof getTodayString === "function") ? getTodayString() : new Date().toISOString().slice(0, 10);
-  const events = loadEvents().filter(e => !e.isPastRace && e.date && e.date >= todayStr);
-  if (events.length === 0) {
-    container.innerHTML = `<p class="empty-msg">No upcoming races. Add your next event above to build a plan!</p>`;
-    return;
-  }
-
-  const today = new Date();
-  const upcoming = events
-    .map(e => ({ ...e, dateObj: new Date(e.date + "T00:00:00") }))
-    .sort((a, b) => a.dateObj - b.dateObj);
-
-  const goalLabels = { finish: "Finish", time: "Time goal", compete: "Compete" };
-
-  container.innerHTML = upcoming.map(race => {
-    const daysAway = Math.ceil((race.dateObj - today) / (1000 * 60 * 60 * 24));
-    const config = RACE_CONFIGS[race.type] || {};
-    const isPast = daysAway < 0;
-    const label = isPast ? `${Math.abs(daysAway)} days ago` : `${daysAway} days away`;
-    const priority = race.priority || "A";
-
-    const tags = [
-      capitalize(race.level),
-      race.daysPerWeek ? `${race.daysPerWeek}× / week` : null,
-      race.runGoal ? goalLabels[race.runGoal] : null,
-    ].filter(Boolean).map(t => `<span class="race-tag">${t}</span>`).join("");
-
-    return `
-      <div class="race-card ${isPast ? "race-past" : ""}">
-        <div class="race-card-top">
-          <span class="race-priority-badge priority-${priority.toLowerCase()}">${priority} Race</span>
-          <div class="ti-card-actions">
-            <button class="ti-edit-btn" onclick="editRaceSchedule('${race.id}')" title="Edit race schedule">Edit</button>
-            <button class="delete-btn" onclick="deleteEvent('${race.id}')" title="Delete race"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4c0-1.1.9-2 2-2h4a2 2 0 012 2v2"/><path d="M19 6v12a2 2 0 01-2 2H7a2 2 0 01-2-2V6"/></svg></button>
-          </div>
-        </div>
-        <div class="race-card-name">${race.name}</div>
-        <div class="race-card-meta">${config.label || race.type}</div>
-        ${race.location ? `<div class="race-card-detail">${race.location}</div>` : ""}
-        ${race.elevation ? `<div class="race-card-detail">Elevation: +${race.elevation} ft</div>` : ""}
-        ${race.avgTemp ? `<div class="race-card-detail">Avg Temp: ${race.avgTemp}°F</div>` : ""}
-        ${race.courseNotes ? `<div class="race-card-detail" style="font-style:italic">${_escapeHtml(race.courseNotes)}</div>` : ""}
-        ${tags ? `<div class="race-tags">${tags}</div>` : ""}
-        <div class="race-card-footer">
-          <span class="race-date-badge">${formatDisplayDate(race.date)}</span>
-          <span class="race-countdown ${isPast ? "past" : ""}">${label}</span>
-          ${typeof renderTrainingPhilosophyButton === "function" ? renderTrainingPhilosophyButton(race.type === "triathlon" || race.type === "olympic-tri" || race.type === "half-ironman" || race.type === "ironman" ? "triathlon" : race.type === "marathon" || race.type === "half-marathon" || race.type === "10k" || race.type === "5k" ? "running" : race.type === "century" || race.type === "gran-fondo" ? "cycling" : "general") : ""}
-        </div>
-      </div>`;
-  }).join("");
+  if (typeof renderTrainingInputs === "function") renderTrainingInputs();
 }
 
 function formatDisplayDate(dateStr) {

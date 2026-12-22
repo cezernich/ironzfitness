@@ -292,7 +292,7 @@ When the user asks for any of the above, NEVER write a message that implies the 
 - 1RM / strength max (bench, squat, deadlift, OHP) → "Head to Profile → Training Zones → Strength Benchmarks to update your 1RMs. Planned working weights will recalculate from there."
 - Training zones (5K time, FTP, CSS) → "Profile → Training Zones has the fields for 5K time, FTP, and CSS."
 - Add / swap / remove an exercise → "Tap the ⋯ menu on the exercise row to swap or remove it, or use + at the bottom of the workout card to add a new one."
-- Race date / daysPerWeek / training days → "Tap Edit on the Active Training Inputs card on the home screen to adjust race, days, or weekly template."
+- Race date / daysPerWeek / training days → "In the Training tab, use Your Plan to change your race, training days or weekly template."
 
 If the user's request is ambiguous between "the workout's weight" vs. "my 1RM max", default to the workout-card path — "update my bench from 175 to 180" almost always means the working weight on today's session, not the 1RM benchmark.
 

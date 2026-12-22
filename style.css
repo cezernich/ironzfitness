@@ -4322,6 +4322,16 @@ input.completion-ex-name:focus {
 }
 
 
+/* ===== 11a. YOUR PLAN ===== */
+.yp-card { cursor: default; }
+.yp-card:hover { transform: none; border-color: var(--color-border); }
+.yp-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.yp-btn { min-height: 44px; padding: 8px 14px; border-radius: 8px; border: 1px solid var(--color-border); background: var(--color-surface); color: var(--color-text); font: inherit; font-size: 0.85rem; font-weight: 600; cursor: pointer; }
+@media (hover: hover) { .yp-btn:hover { border-color: var(--color-accent); } }
+.yp-btn--main { background: var(--color-accent); border-color: var(--color-accent); color: #fff; }
+#yp-edit-overlay .form-row, #yp-edit-overlay .hint { margin: 0 0 14px; }
+.yp-btn--danger { color: var(--color-danger, #dc2626); }
+
 /* ===== 11b. ACTIVE TRAINING INPUTS CARDS ===== */
 
 .ti-cards {
