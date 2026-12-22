@@ -1,4 +1,4 @@
-# IronZ triathlon method, v1.4.0
+# IronZ triathlon method, v1.5.0
 
 **Status: approved by the owner on 2026-12-21. Connected for admin accounts only.** Everyone else still gets triathlon plans from `js/planner.js` and the master spec. It must not open to other users until injury and illness changes are built.
 
@@ -109,7 +109,7 @@ Each sport gets 1 to 99, adjusted for age and gender. **33 is the beginner/inter
 | Bike | FTP divided by weight in kg |
 | Run | 5K time |
 
-Overall score is 45% bike, 35% run, 20% swim, and sets the athlete's level (today the live app uses the best sport). Workouts within each sport follow that sport's own score. Without test numbers, level defaults to intermediate until week 1 tests are done.
+Overall score is 45% bike, 35% run, 20% swim, and sets the athlete's level (today the live app uses the best sport). Workouts within each sport follow that sport's own score. Without test numbers, level defaults to intermediate until the first tests are done.
 
 ## Weak sport help
 
@@ -203,7 +203,12 @@ The trip and B race numbers are proposed coaching values to check against real a
 - Recovery week at least every 4th week, 35% less volume, a little intensity kept. Usually every 3rd week from age 50. Some blocks run 3 weeks so the peak lands correctly.
 - At most 2 hard bike/run days a week in early build, 3 in late build and peak. Never back to back, never a hard ride and hard run on the same day. Swims never count as a hard day, so a hard ride then a hard swim is fine.
 - At least one full rest day, or one short easy day in loading weeks for athletes training 7 days.
-- FTP, run threshold and CSS tests fall in recovery weeks, roughly every 6 to 8 weeks, never within 30 days of the race.
+- **Tests (FTP, run threshold, CSS)** follow these rules, in every phase including maintenance:
+  - A sport with a number from the last 8 weeks is first tested in the first recovery week. An undated number counts as recent.
+  - A sport with no number, or an older one, is tested from week 2. Week 1 is never a test week: train by feel first.
+  - After that, each sport is tested again in recovery weeks, about every 8 weeks, never less than 5 weeks apart.
+  - At least one day without a test between any two tests. The swim test stays off the long days. If it doesn't fit, it waits for the next recovery week, so a week often tests bike and run, and the next recovery week tests swim.
+  - Never within 30 days of the race, on a trip, or next to a tune-up race.
 - Brick runs come off the long ride in late build and peak. Their minutes count as run volume.
 - Race week has short openers only.
 
@@ -319,7 +324,7 @@ A Fast Finish warms up in its own easy running. A run off the bike has no warm-u
 | Original idea | v1 does | Why |
 |---|---|---|
 | Long run at most 30% of run volume | Cap by run count: 60% (2 runs), 50% (3 or 4), plus the minute cap | With 3 runs, the longest is always at least a third |
-| Test every 6 weeks | Recovery weeks, 6 to 8 weeks apart | A 6-week clock collides with 4-week cycles |
+| Test every 6 weeks | Recovery weeks, about 8 weeks apart | A 6-week clock collides with 4-week cycles |
 | General + race-specific blocks | Maintenance, build, peak, taper | One simple four-phase structure |
 
 ## Where the live app differs today

@@ -37,6 +37,10 @@
     const ftp = parseFloat((z.biking || {}).ftp); if (ftp > 0) a.ftp = ftp;
     const sw = z.swimming || {}, css = parseFloat(sw.css || sw.cssPace || sw.tPaceSec); if (css > 0) a.cssSecPer100 = css;
     const k5 = fiveKSeconds(z.running); if (k5) a.run5kSec = k5;
+    // When each number was last tested. Left out when unknown.
+    const last = p.last_test || {}, on = (zone, sport) => [zone && (zone.testedAt || zone.calculatedAt || zone.updatedAt || zone.lastUpdated), last.sport === sport && last.recorded_at].filter(Boolean).map(d => String(d).slice(0, 10)).sort().pop();
+    const tested = {}; [['swim', z.swimming], ['bike', z.biking], ['run', z.running]].forEach(([s, zone]) => { const d = on(zone, s); if (d) tested[s] = d; });
+    if (Object.keys(tested).length) a.testedOn = tested;
     return a;
   }
 
