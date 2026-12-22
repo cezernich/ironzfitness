@@ -1,5 +1,5 @@
 {
-  "id": "ironz-triathlon", "version": "1.4.0", "status": "approved 2026-12-21; connected for admin accounts only",
+  "id": "ironz-triathlon", "version": "1.5.0", "status": "approved 2026-12-21; connected for admin accounts only",
   "phases": ["maintenance", "build", "peak", "taper"],
   "planWeeks": {
     "_note": "TRI-LEN-001. Build + peak + taper. Always 12 to 24. Less experience = longer ramp.",
@@ -181,6 +181,9 @@
     "_note": "TRI-WEAK-001. Gap = average of the other two scores minus this one. Applies in build and peak.",
     "gap": 20, "bigGap": 40, "shareShift": 0.03, "maxSwims": 5, "maxRides": 4, "minBikeShare": 0.42, "stages": ["buildEarly","buildLate","peak"]
   },
-  "testing": { "minWeeksBetween": 5, "noTestDaysBeforeRace": 30 },
+  "testing": {
+    "_note": "TRI-TEST-001. Tests go in recovery weeks, at least minWeeksBetween apart per sport. A sport with no number, or one older than oldAfterWeeks, is tested from missingNumberWeek instead. minDaysApart 2 means one day between tests.",
+    "minWeeksBetween": 5, "noTestDaysBeforeRace": 30, "oldAfterWeeks": 8, "missingNumberWeek": 2, "minDaysApart": 2
+  },
   "strengthPerWeek": { "maintenance": 2, "buildEarly": 2, "buildLate": 1, "peak": 1, "taper": 0 }
 }

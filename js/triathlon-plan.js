@@ -37,6 +37,10 @@
     const ftp = parseFloat((z.biking || {}).ftp); if (ftp > 0) a.ftp = ftp;
     const sw = z.swimming || {}, css = parseFloat(sw.css || sw.cssPace || sw.tPaceSec); if (css > 0) a.cssSecPer100 = css;
     const k5 = fiveKSeconds(z.running); if (k5) a.run5kSec = k5;
+    // When each number was last tested. Left out when unknown.
+    const last = p.last_test || {}, on = (zone, sport) => [zone && (zone.testedAt || zone.calculatedAt || zone.updatedAt || zone.lastUpdated), last.sport === sport && last.recorded_at].filter(Boolean).map(d => String(d).slice(0, 10)).sort().pop();
+    const tested = {}; [['swim', z.swimming], ['bike', z.biking], ['run', z.running]].forEach(([s, zone]) => { const d = on(zone, s); if (d) tested[s] = d; });
+    if (Object.keys(tested).length) a.testedOn = tested;
     return a;
   }
 
@@ -159,9 +163,10 @@
 
   // ---- Preview ----
   const hm = m => Math.floor(m / 60) + ':' + pad(Math.round(m % 60)), esc = v => String(v).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  function weekHtml(k) {
+  // `from` leaves out days that are already over when the plan starts midweek.
+  function weekHtml(k, from) {
     const share = k.moderateShare;
-    return '<div class="ob-v2-week-preview">' + DAYS.map(d => {
+    return '<div class="ob-v2-week-preview">' + DAYS.filter((d, i) => !from || addDays(k.start, i) >= from).map(d => {
       const list = k.sessions.filter(s => s.day === d);
       const chips = list.map(s => s.type === 'race' ? '<div class="ob-v2-mini-wk ob-v2-mini-race">RACE DAY</div>' : (w => `<div class="ob-v2-mini-wk ob-v2-mini-${s.sport}">${esc(w.name)} · ${w.duration} min</div>`)(workout(s, share))).join('');
       return `<div class="ob-v2-week-day-row"><div class="ob-v2-week-day-label">${d}</div><div class="ob-v2-week-day-workouts">${chips || '<div class="ob-v2-mini-wk ob-v2-mini-rest">Rest</div>'}</div></div>`;
@@ -191,6 +196,12 @@
       `Run ${zn(t.run.zones)}${pace('run', t.run.zones)}`];
     return `<div class="ob-v2-section-label">Race-day targets</div><p class="ob-v2-subtitle">${lines.map(esc).join('. ')}. Your zones update after each test.</p>`;
   }
+  function firstWeekHtml(race, p) {
+    const k = p.weeks[0], from = [today(), (race.triInputs || {}).startDate || today()].sort()[1];
+    if (from <= k.start) return `<div class="ob-v2-section-label">Week 1 · ${k.hours} hours</div>` + weekHtml(k);
+    const min = sum(k.sessions.filter(s => s.type !== 'race' && addDays(k.start, DAYS.indexOf(s.day)) >= from).map(s => workout(s, k.moderateShare).duration));
+    return `<div class="ob-v2-section-label">Week 1, starting ${nice(from)} · ${+(min / 60).toFixed(1)} hours</div>` + weekHtml(k, from);
+  }
   function previewHtml(race) {
     const p = plan(race), load = p.weeks.filter(k => k.kind === 'load'), top = load.reduce((a, k) => k.hours >= a.hours ? k : a, load[0]);
     const row = ph => { const w = p.weeks.filter(k => k.phase === ph); if (!w.length) return ''; const h = w.filter(k => k.kind !== 'recovery' && !k.raceWeek).map(k => k.hours); const lo = Math.min(...h), hi = Math.max(...h);
@@ -203,7 +214,7 @@
       raceTargetsHtml(race, p) +
       (p.weeks.some(k => k.tripDays || k.bRace) ? '<div class="ob-v2-section-label">Planned around</div><div class="ob-v2-week-preview">' + aroundHtml(race) + '</div>' : '') +
       flags.map(f => `<div class="ob-v2-callout ob-v2-callout--warning">${esc(f)}</div>`).join('') +
-      `<div class="ob-v2-section-label">Week 1 · ${p.weeks[0].hours} hours</div>` + weekHtml(p.weeks[0]) + `<div class="ob-v2-section-label">Biggest week · ${top.hours} hours</div>` + weekHtml(top);
+      firstWeekHtml(race, p) + `<div class="ob-v2-section-label">Biggest week · ${top.hours} hours</div>` + weekHtml(top);
   }
   function sampleSchedule(race) {
     const k = plan(race).weeks.find(w => w.kind === 'load'), out = {};

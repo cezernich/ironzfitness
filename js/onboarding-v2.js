@@ -4310,6 +4310,12 @@
         throw new Error("No training sessions were generated. Review your schedule and try again.");
       }
       const updates = { ...draft, ...generated, surveyComplete: "1" };
+      // A new main plan replaces older ones, so their unfinished past workouts go too.
+      if (planRace && (planRace.priority || "A").toUpperCase() === "A" && window.YourPlan) {
+        ["trainingPlan", "workoutSchedule"].forEach(k => {
+          if (updates[k]) updates[k] = window.YourPlan.withoutUnfinished(updates[k], k, id => id !== String(planRace.id));
+        });
+      }
       if (_state.mode === "onboarding") updates.hasOnboarded = "1";
 
       // Bodyweight-only users: persist a permanent equipment restriction with

@@ -105,6 +105,12 @@
     return t >= 1 ? null : SPORTS.map((s, i) => (now[s] || 0) / tot * (1 - t) + target[i] * t);
   }
 
+  // Sports whose number is missing, or older than the limit when the plan starts. An unknown date counts as recent.
+  function testsDueEarly(input, R) {
+    const a = input.athlete || {}, has = { swim: a.cssSecPer100, bike: a.ftp, run: a.run5kSec }, on = a.testedOn || {};
+    return SPORTS.filter(s => !(has[s] > 0) || on[s] && ms(input.startDate) - ms(on[s]) > R.testing.oldAfterWeeks * 7 * DAY);
+  }
+
   function generate(raw, R) {
     const input = Object.assign({}, raw), flags = [], trace = [];
     const scored = input.athlete ? scoreAthlete(input.athlete, R) : null;
@@ -155,7 +161,7 @@
     trace.push(`TRI-VOL-001 peak ${peak.toFixed(1)}h, start ${start.toFixed(1)}h, +${((g - 1) * 100).toFixed(1)}% per load week`);
 
     const topRung = Math.min(R.peakRung[level][goal], R.rungCapByRace[race]);
-    const T = trainingDays(input, R.trainingDays.default[level][goal] === 7, R.trainingDays.easyDayMaxMin), plan = []; let li = 0, offRun = 0, actual = 0, last = m, lastTest = -99; const best = { bike: input.recentLongRide, run: input.recentLongRun }, G = R.longGrowth;
+    const T = trainingDays(input, R.trainingDays.default[level][goal] === 7, R.trainingDays.easyDayMaxMin), plan = []; let li = 0, offRun = 0, actual = 0, last = m; const testedWeek = {}, due = testsDueEarly(input, R), best = { bike: input.recentLongRide, run: input.recentLongRun }, G = R.longGrowth;
     for (let w = 0; w < avail; w++) {
       const t = startMon + w * 7 * DAY, p = w - maint; let phase, stage, kind, hours, rung;
       if (p < 0) { phase = stage = 'maintenance'; kind = maintKinds[w]; hours = maintHours[w]; rung = Math.max(1, topRung - 2); }
@@ -168,9 +174,10 @@
       while (rung > 1 && hours * 60 / sum(R.rungs[rung - 1]) < R.minAverageSessionMin) rung--; // too little time for this many sessions
       const daysToRace = (ms(input.raceDate) - t) / DAY - 6;
       const calm = !cal[w].tripDays && !cal[w].days.some(d => d.race || d.nearRace); // never test on a trip or next to a race
-      const test = calm && (p >= 0 && kind === 'recovery' && w - lastTest >= R.testing.minWeeksBetween && daysToRace > R.testing.noTestDaysBeforeRace
-        || w === 0 && daysToRace > R.testing.noTestDaysBeforeRace);
-      if (test) lastTest = w;
+      // Recovery weeks test every sport that's due. Before the first one, only a missing or old number is tested, and never in week 1.
+      const test = calm && daysToRace > R.testing.noTestDaysBeforeRace ? SPORTS.filter(s => testedWeek[s] == null
+        ? (kind === 'recovery' || due.includes(s)) && w + 1 >= R.testing.missingNumberWeek
+        : kind === 'recovery' && w - testedWeek[s] >= R.testing.minWeeksBetween) : [];
       // Recovery, taper and growth all work from what the last loading week really was, not what was targeted.
       if (kind === 'load' && actual) hours = Math.min(hours, actual * R.maxLoadWeekGrowth);
       if (kind === 'recovery' && actual) hours = actual * (1 - R.recovery.volumeCut);
@@ -178,6 +185,7 @@
       const longMax = { bike: Math.max(best.bike * (1 + G.pct), best.bike + G.minRide), run: Math.max(best.run * (1 + G.pct), best.run + G.minRun) };
       const wk = week({ share: shareAt(w, maint + Math.ceil(buildLen / 2), input, race, R), cal: cal[w], T: kind === 'load' ? T : T.withRest, rideCap: ride && ride.target, longMax, weak: R.weakSport.stages.includes(stage) ? weak : null, w, start: iso(t), phase, stage, kind, hours, rung, test, race, level, raceDow: (new Date(ms(input.raceDate)).getUTCDay() + 6) % 7, raceWeek: w === avail - 1 }, R);
       plan.push(wk);
+      wk.sessions.forEach(s => { if (s.test) testedWeek[s.sport] = w; }); // a test that didn't fit waits for the next recovery week
       if (kind === 'load') { actual = wk.builtMin / 60; best.bike = Math.max(best.bike, wk.longRide); best.run = Math.max(best.run, wk.longRun); }
       // After real time off, come back below where you left.
       offRun = cal[w].offDays ? offRun + cal[w].offDays : 0;
@@ -259,6 +267,20 @@
     return notes;
   }
 
+  // The swim test needs an easy day between it and the other tests, and stays off the long days.
+  // If no swim fits, it waits for the next recovery week.
+  function placeSwimTest(S, T, R) {
+    const gap = (a, b) => { const g = Math.abs(WEEK.indexOf(a) - WEEK.indexOf(b)); return Math.min(g, 7 - g); };
+    const others = S.filter(s => s.test).map(s => s.day), swims = S.filter(s => s.sport === 'swim');
+    const fits = d => d !== T.longRide && d !== T.longRun && d !== T.easyDay && others.every(o => gap(o, d) >= R.testing.minDaysApart);
+    let f = swims.find(s => fits(s.day));
+    if (!f) {
+      const day = T.days.find(d => fits(d) && !swims.some(s => s.day === d) && S.filter(s => s.day === d).length < 2);
+      if (day) { f = swims[swims.length - 1]; f.day = day; S.sort((a, b) => WEEK.indexOf(a.day) - WEEK.indexOf(b.day)); }
+    }
+    if (f) { f.type = 'test'; f.test = 'CSS'; }
+  }
+
   // Weak swim: more swims. Weak bike: one more ride. Weak run: more run time but no extra run (injury risk).
   function helpWeak(k, share, counts, R, total, stage) {
     // Full help in build, one step at most in peak so race-specific long sessions stay intact.
@@ -322,9 +344,10 @@
         for (let k = 1; k < slots; k++) S.push({ sport: sp, type: 'easy', min: (rest - q) / (slots - 1), hard: 0 });
       }
     });
-    if (c.test) S.forEach(s => { if (s.type === 'quality') { s.type = 'test'; s.test = s.sport === 'bike' ? 'FTP' : 'run threshold'; } });
-    if (c.test) { const f = S.filter(s => s.sport === 'swim')[1]; f.type = 'test'; f.test = 'CSS'; }
+    const testing = c.test || [];
+    S.forEach(s => { if (s.type === 'quality' && testing.includes(s.sport)) { s.type = 'test'; s.test = s.sport === 'bike' ? 'FTP' : 'run threshold'; } });
     const notes = place(S, c.T);
+    if (testing.includes('swim')) placeSwimTest(S, c.T, R);
     const modShare = I.moderateShareOfHard[c.race][c.stage];
     S.forEach(s => { s.min = Math.max(5, Math.round(s.min)); s.hard = Math.round(s.hard); });
     const builtMin = sum(S.map(s => s.min)); // what the week was before trips changed it

@@ -13,7 +13,7 @@ function setup({ events, fail = false, raceEvents = [] } = {}) {
     _regeneratePlanForRace: r => { if (w.fail) return null; built.push(r); store.workoutSchedule = JSON.stringify(JSON.parse(store.workoutSchedule).filter(e => e.raceId !== r.id || e.date < day(0)).concat(s('new', r.id, 3))); return {}; } };
   w.window = w; w.fail = fail; vm.createContext(w); vm.runInContext(src('js/your-plan.js'), w);
   events = events || [{ id: 'A', name: 'Lake Ironman', type: 'ironman', date: day(260), priority: 'A', goal: 'pr', planEngine: 'steady', triInputs: { x: 1 } }, { id: 'B', name: 'River 70.3', type: 'halfIronman', date: day(170), priority: 'B' }];
-  Object.assign(store, { events: JSON.stringify(events), raceEvents: JSON.stringify(raceEvents), trainingPlan: '[]', workoutSchedule: JSON.stringify([s('done', 'A', -5), s('next', 'A', 5), s('mine', undefined, 5)]) });
+  Object.assign(store, { events: JSON.stringify(events), raceEvents: JSON.stringify(raceEvents), trainingPlan: '[]', completedSessions: JSON.stringify({ 'session-sw-done': {} }), workoutSchedule: JSON.stringify([s('done', 'A', -5), s('missed', 'A', -4), s('next', 'A', 5), s('mine', undefined, 5)]) });
   const get = k => JSON.parse(store[k]);
   return { w, Y: w.YourPlan, store, said, built, synced, race: id => get('events').find(e => e.id === id), ids: () => get('workoutSchedule').map(e => e.id).sort().join(), get };
 }
@@ -22,9 +22,9 @@ function setup({ events, fail = false, raceEvents = [] } = {}) {
 { const t = setup({ raceEvents: [{ name: 'Lake Ironman', date: day(260) }] });
   t.Y.saveRace('A', { name: 'Desert Ironman', type: 'ironman', date: day(120), goal: 'pr' });
   assert.deepStrictEqual([t.race('A').name, t.race('A').date, t.race('A').goal, t.race('A').triInputs.x, t.get('events').length], ['Desert Ironman', day(120), 'pr', 1, 2]);
-  assert.strictEqual(t.ids(), 'done,mine,new'); assert.strictEqual(t.get('raceEvents').length, 0); assert(t.synced.includes('events')); }
+  assert.strictEqual(t.ids(), 'done,mine,missed,new'); assert.strictEqual(t.get('raceEvents').length, 0); assert(t.synced.includes('events')); }
 // A new name alone changes no workouts. Goals saved in the old words are still read correctly.
-{ const t = setup(); t.Y.saveRace('A', { name: 'X', type: 'ironman', date: day(260), goal: 'pr' }); assert.strictEqual(t.built.length, 0); assert.strictEqual(t.ids(), 'done,mine,next');
+{ const t = setup(); t.Y.saveRace('A', { name: 'X', type: 'ironman', date: day(260), goal: 'pr' }); assert.strictEqual(t.built.length, 0); assert.strictEqual(t.ids(), 'done,mine,missed,next');
   assert.deepStrictEqual([{ runGoal: 'compete' }, { runGoal: 'time' }, { goal: 'pr', runGoal: 'finish' }, {}].map(t.Y.goalOf), ['pr', 'get_faster', 'pr', '']); }
 // Two races can't share a day, and a failed rebuild puts everything back.
 { const t = setup(), before = JSON.stringify(t.store); assert.throws(() => t.Y.saveRace('A', { name: 'X', date: day(170), goal: 'pr' }), /already have a race/); assert.strictEqual(JSON.stringify(t.store), before);
@@ -32,10 +32,16 @@ function setup({ events, fail = false, raceEvents = [] } = {}) {
   t.Y.makeMain('B'); assert.strictEqual(JSON.stringify(t.store), before); assert.strictEqual(t.said.length, 1); }
 // Switch the main race: exactly one stays main, and the triathlon answers move with it.
 { const t = setup(); t.Y.makeMain('B'); assert.deepStrictEqual([t.race('A').priority, t.race('B').priority], ['B', 'A']);
-  assert.deepStrictEqual([t.race('B').planEngine, t.race('B').triInputs.x, t.race('A').planEngine, t.race('A').triInputs], ['steady', 1, undefined, undefined]); assert.strictEqual(t.built[0].id, 'B'); assert.strictEqual(t.ids(), 'done,mine,new');
+  assert.deepStrictEqual([t.race('B').planEngine, t.race('B').triInputs.x, t.race('A').planEngine, t.race('A').triInputs], ['steady', 1, undefined, undefined]); assert.strictEqual(t.built[0].id, 'B'); assert.strictEqual(t.ids(), 'done,mine,missed,new');
   const n = setup(), before = JSON.stringify(n.store); n.w.yes = false; n.Y.makeMain('B'); n.Y.remove('A'); assert.strictEqual(JSON.stringify(n.store), before, 'Cancel changes nothing'); }
 // Delete the main race: never builds a plan nobody asked for. The tune-up race waits for a choice.
 { const t = setup(); t.Y.remove('A'); assert.deepStrictEqual([t.get('events').length, t.race('B').priority, t.built.length, t.ids()], [1, 'B', 0, 'done,mine']); assert(/don't have a main race/.test(t.Y.cards())); }
+// Unfinished past workouts of an old plan go. Completed, logged, unrelated and future ones stay.
+{ const t = setup(); t.store.workouts = JSON.stringify([{ completedSessionId: 'session-sw-logged' }]); t.store.completedSessions = JSON.stringify({ [`session-plan-${day(-2)}-OLD`]: {} });
+  const list = [s('old', 'OLD', -1), s('logged', 'OLD', -1), s('own', undefined, -1), s('soon', 'OLD', 2), s('new', 'N', -1)], old = id => id !== 'N';
+  assert.strictEqual(t.Y.withoutUnfinished(list, 'workoutSchedule', old).map(e => e.id).join(), 'logged,own,soon,new');
+  assert.strictEqual(t.Y.withoutUnfinished([{ date: day(-2), raceId: 'OLD' }, { date: day(-3), raceId: 'OLD' }], 'trainingPlan', old).length, 1);
+  assert(/withoutUnfinished\(updates\[k\], k, id => id !== String\(planRace\.id\)\)/.test(src('js/onboarding-v2.js')), 'Build Plan uses it'); }
 // Remove a tune-up race: the main plan is rebuilt without it.
 { const t = setup(); t.Y.remove('B'); assert.deepStrictEqual([t.get('events').length, t.built[0].id], [1, 'A']); }
 // Race names are typed by people, so they're escaped.

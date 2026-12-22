@@ -140,6 +140,24 @@ for (const [end, f] of [['2027-02-07', 0.85], ['2027-02-11', 0.75], ['2027-02-14
 }
 A(sevens > 1000, 'seven-day weeks are actually built');
 console.log(bn + ' plans with trips, ' + sevens + ' seven-day weeks');
+// Tests: when they start, how far apart they are, and which sports.
+{ const A0 = { age: 30, sex: 'female', weightKg: 60, ftp: 200, cssSecPer100: 110, run5kSec: 1400 }, D0 = 864e5, idx = d => O.indexOf(d);
+  const tests = (athlete, o = {}) => E.generate({ raceType: 'ironman', goal: 'pr', raceDate: '2027-09-12', startDate: '2026-12-22', athlete, ...o }, R).weeks.map(k => ({ ...k, t: k.sessions.filter(s => s.test) }));
+  const first = (W, s) => W.find(k => k.t.some(x => x.sport === s)), rec = W => W.find(k => k.kind === 'recovery');
+  let W = tests(A0); for (const s of ['bike', 'run']) A.strictEqual(first(W, s).week, rec(W).week, 'recent or undated number: first recovery week');
+  W = tests({ ...A0, testedOn: { bike: '2026-09-01', run: '2026-12-01', swim: '2026-12-01' } }); A.strictEqual(first(W, 'bike').week, 2, 'old number: week 2'); A.strictEqual(first(W, 'run').week, rec(W).week); A.strictEqual(W[1].t.length, 1, 'only the old one');
+  W = tests({ age: 30, sex: 'female', weightKg: 60 }); A.strictEqual(first(W, 'bike').week, 2, 'no number: week 2');
+  for (const level of ['beginner', 'intermediate', 'advanced']) for (const raceType of ['sprint', 'olympic', 'halfIronman', 'ironman']) for (const age of [30, 55]) for (const lr of O) for (const lb of O) for (const a of [A0, { ...A0, ftp: undefined }, {}]) for (const n of [5, 6, 7]) {
+    if (lr === lb) continue; const days = O.filter(d => d === lr || d === lb || O.indexOf(d) >= 7 - n);
+    const W2 = tests({ ...a, age }, { level, raceType, longRunDay: lr, longRideDay: lb, days, raceDate: '2027-07-11' }), at = {}, all = [];
+    ck(!W2[0].t.length, 'no test in week 1', `${level} ${raceType} ${lr}/${lb}`);
+    W2.forEach(k => k.t.forEach(s => { const x = `${level} ${raceType} ${lr}/${lb} n${n} wk${k.week}`;
+      ck(at[s.sport] == null || k.week - at[s.sport] >= R.testing.minWeeksBetween, 'same test too soon', x); ck(at[s.sport] == null || k.kind === 'recovery', 'repeat tests sit in recovery weeks', x); at[s.sport] = k.week;
+      if (s.sport === 'swim') ck(s.day !== lr && s.day !== lb, 'swim test off the long days', x); all.push((k.week * 7 + idx(s.day))); }));
+    all.sort((p, q) => p - q).forEach((d, i) => i && ck(d - all[i - 1] >= 2, 'a day between tests', `${level} ${raceType} ${lr}/${lb} n${n}`));
+    ck(at.bike && at.run && at.swim, 'every sport gets tested', `${level} ${raceType} ${lr}/${lb} n${n}`); }
+}
 console.log(n + ' plans'); for (const [r, v] of Object.entries(fails)) console.log('FAIL', r, v.length, v[0], '|', v[v.length-1]);
-if (Object.keys(fails).length) process.exit(1); console.log('all rules hold');
+if (Object.keys(fails).length) process.exit(1);
+console.log('all rules hold');
 

@@ -157,6 +157,15 @@ function getCurrentStreak() {
    FALLBACK PLANS & WELCOME BACK
    ===================================================================== */
 
+// True when the athlete has anything planned today or in the next week, rest days included.
+function _hasPlanThisWeek() {
+  const end = new Date(); end.setDate(end.getDate() + 7);
+  const from = getTodayString(), to = _adherenceLocalDateStr(end);
+  return ["workoutSchedule", "trainingPlan"].some(key => {
+    try { return (JSON.parse(localStorage.getItem(key)) || []).some(e => e && e.date >= from && e.date <= to); } catch { return false; }
+  });
+}
+
 /**
  * Generates a fallback/welcome-back plan when the user returns after missed days.
  * Returns { type, title, message, actions } or null if not applicable.
@@ -169,6 +178,9 @@ function getAdherencePrompt() {
 
   // Welcome back after 3+ day gap
   if (daysSince >= 3) {
+    // With a plan, the next workout is the way back in. A random quick workout competes with it, and
+    // squeezing a week of missed sessions into the days left would be too big a jump.
+    if (_hasPlanThisWeek()) return null;
     return {
       type: "welcome-back",
       title: "Welcome Back",

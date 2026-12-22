@@ -2308,11 +2308,12 @@ function _buildRacePlanReplacement(race, options = {}) {
   _capStrengthToAnswer(newEntries, race);
   _materializePlanPrescriptions(newEntries);
   _validateGeneratedPlan(newEntries);
-  const todayStr = new Date().toISOString().slice(0, 10);
+  const todayStr = typeof getTodayString === "function" ? getTodayString() : new Date().toISOString().slice(0, 10);
   const schedule = JSON.parse(localStorage.getItem("workoutSchedule") || "[]");
   const keptSchedule = schedule.filter(e => e && (e.date < todayStr || String(e.raceId) !== String(race.id)));
-  const existingPlan = loadTrainingPlan().filter(e => String(e.raceId) !== String(race.id));
-  const updates = { trainingPlan: [...existingPlan, ...newEntries], workoutSchedule: keptSchedule };
+  // Plans are built in whole weeks from Monday. Days already over keep what was there; none are added.
+  const existingPlan = loadTrainingPlan().filter(e => String(e.raceId) !== String(race.id) || e.date < todayStr);
+  const updates = { trainingPlan: [...existingPlan, ...newEntries.filter(e => e.date >= todayStr)], workoutSchedule: keptSchedule };
   if (options.persist === false) return updates;
   // Existing non-wizard callers retain their synchronous API, but never clear
   // either store until generation has passed validation.

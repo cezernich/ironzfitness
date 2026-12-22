@@ -26,6 +26,12 @@ let a = plain(T.readAthlete()); assert(Math.abs(a.weightKg - 68.04) < 0.1 && a.s
 assert(a.run5kSec > 1420 && a.run5kSec < 1450, '10K 50:00 is about a 24:00 5K');
 store.trainingZones = JSON.stringify({ biking: null, swimming: null, running: null }); a = plain(T.readAthlete()); assert(!a.ftp && !a.cssSecPer100 && !a.run5kSec);
 
+// Test dates: the saved one, or a newer logged test for that sport.
+store.profile = JSON.stringify({ last_test: { sport: 'bike', recorded_at: '2026-12-10T09:00:00Z' } });
+store.trainingZones = JSON.stringify({ biking: { ftp: 200, testedAt: '2026-08-01T00:00:00Z' }, running: { referenceDist: '5K', referenceTime: '22:00', calculatedAt: '2026-09-02T00:00:00Z' }, swimming: { css: 110 } });
+assert.deepStrictEqual(plain(T.readAthlete()).testedOn, { bike: '2026-12-10', run: '2026-09-02' });
+store.profile = JSON.stringify({ birthday: '1990-01-01', gender: 'female', weight: '150' }); store.trainingZones = '{}';
+
 // Workouts always add up to the planned time and hard minutes.
 let n = 0;
 const steps = (wk, share, label) => wk.sessions.filter(s => s.type !== 'race' && s.type !== 'test').forEach(s => {
@@ -92,4 +98,8 @@ assert.strictEqual(again.workoutSchedule.length, next.workoutSchedule.length, 'r
 
 assert.throws(() => T.plan({ ...base, type: 'ironman', date: day(20) }), /too close/);
 const pv = T.previewHtml({ ...race, name: '<b>x</b>' }); assert(pv.includes('Biggest week') && !pv.includes('undefined') && !pv.includes('NaN'));
+// A plan starting midweek doesn't preview days that are already over.
+{ const mon = d => { const t = new Date(d + 'T00:00:00Z'); return new Date(t - ((t.getUTCDay() + 6) % 7) * 864e5).toISOString().slice(0, 10); };
+  const wed = new Date(Date.parse(mon(day(14)) + 'T00:00:00Z') + 2 * 864e5).toISOString().slice(0, 10), first = o => { const h = T.previewHtml({ ...base, type: 'ironman', triInputs: { weeklyHours: 9, startDate: o } }), i = h.indexOf('Week 1'); return h.slice(i, h.indexOf('Biggest week ·', i)); };
+  assert(/>Mon</.test(first(mon(wed))) && first(mon(wed)).startsWith('Week 1 ·')); assert(!/>(Mon|Tue)</.test(first(wed)) && />Wed</.test(first(wed)) && first(wed).startsWith('Week 1, starting')); }
 console.log(n + ' workouts add up. All connection checks hold.');
