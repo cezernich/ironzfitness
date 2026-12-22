@@ -2,7 +2,12 @@
 // The main race drives the plan. Tune-up races only make the days around them easier.
 (function (root) {
   'use strict';
-  const GOALS = [['finish', 'Finish'], ['get_faster', 'Get faster'], ['pr', 'Set a PR']];
+  // The same words are in Build My Plan (index.html, data-race-goal). tests/your-plan.test.js keeps them matching.
+  const GOALS = [
+    ['finish', 'Finish', 'Fewest hours. Get to the line feeling good.'],
+    ['get_faster', 'Get faster', 'A solid step up in training.'],
+    ['pr', 'Set a PR', 'The most hours.'],
+  ];
   const RUN_GOAL = { finish: 'finish', get_faster: 'time', pr: 'compete' }; // what the older planner reads
   const SPORTS = [
     { id: 'triathlon', types: [['sprint', 'Sprint Triathlon'], ['olympic', 'Olympic Triathlon'], ['halfIronman', 'Half Ironman (70.3)'], ['ironman', 'Full Ironman (140.6)']] },
@@ -163,17 +168,18 @@
       <div class="form-row"><label for="yp-name">Race name</label><input type="text" id="yp-name" maxlength="60" value="${esc(r.name || '')}" /></div>
       ${sport ? `<div class="form-row"><label for="yp-type">Distance</label><select id="yp-type">${sport.types.map(t => `<option value="${t[0]}"${t[0] === r.type ? ' selected' : ''}>${t[1]}</option>`).join('')}</select></div>` : ''}
       <div class="form-row"><label for="yp-date">Race date</label><input type="date" id="yp-date" value="${esc(r.date)}" min="${today()}" /></div>
-      ${main ? `<div class="form-row"><label for="yp-goal">Goal</label><select id="yp-goal">${g ? '' : '<option value="">Choose a goal</option>'}${GOALS.map(x => `<option value="${x[0]}"${x[0] === g ? ' selected' : ''}>${x[1]}</option>`).join('')}</select></div>` : ''}
+      ${main ? `<div class="form-row"><label id="yp-goal-label">Goal</label><div class="ob-v2-race-goals" role="radiogroup" aria-labelledby="yp-goal-label">${GOALS.map(x => `<button type="button" role="radio" aria-checked="${x[0] === g}" class="ob-v2-race-goal${x[0] === g ? ' is-selected' : ''}" data-yp-goal="${x[0]}" onclick="YourPlan.pickGoal(this)"><span class="ob-v2-race-goal-title">${x[1]}</span><span class="ob-v2-race-goal-desc">${x[2]}</span></button>`).join('')}</div></div>` : ''}
       ${main ? '<p class="hint">Changing to a different sport? Use Build My Plan instead.</p>' : ''}
       <p id="yp-error" class="ob-v2-callout ob-v2-callout--warning" role="alert" hidden></p>
       <div style="display:flex;gap:8px;margin-top:12px"><button type="button" class="btn-primary" style="flex:1" onclick="YourPlan.save('${esc(id)}')">Save</button><button type="button" class="btn-secondary" style="flex:1" onclick="YourPlan.close()">Cancel</button></div></div>`;
     document.body.appendChild(el);
   }
+  function pickGoal(btn) { document.querySelectorAll('[data-yp-goal]').forEach(b => { b.classList.toggle('is-selected', b === btn); b.setAttribute('aria-checked', String(b === btn)); }); }
   function close() { const el = document.getElementById('yp-edit-overlay'); if (el) el.remove(); }
   function save(id) {
     const v = k => { const el = document.getElementById(k); return el ? el.value.trim() : undefined; }, err = document.getElementById('yp-error');
     try {
-      const date = v('yp-date'), goal = v('yp-goal'), type = v('yp-type'), next = { name: v('yp-name') || label(type || '') };
+      const date = v('yp-date'), goals = [...document.querySelectorAll('[data-yp-goal]')], picked = goals.find(b => b.classList.contains('is-selected')), goal = goals.length ? (picked ? picked.dataset.ypGoal : '') : undefined, type = v('yp-type'), next = { name: v('yp-name') || label(type || '') };
       if (!date || Number.isNaN(Date.parse(date))) throw new Error('Add a race date.');
       if (date < today()) throw new Error('That date has passed. Pick one in the future.');
       if (daysTo(date) > 730) throw new Error('That is more than 2 years away. Check the year.');
@@ -183,5 +189,5 @@
     } catch (e) { if (err) { err.textContent = e.message; err.hidden = false; } }
   }
 
-  root.YourPlan = { cards, edit, save, close, saveRace, makeMain, remove, rebuild, training, goalOf, label };
+  root.YourPlan = { cards, edit, save, close, saveRace, makeMain, remove, rebuild, training, pickGoal, goalOf, label, GOALS };
 })(window);

@@ -43,4 +43,6 @@ function setup({ events, fail = false, raceEvents = [] } = {}) {
 // It's on the page, above everything else, and opening the tab refreshes it.
 { const html = src('index.html'), p = src('js/planner.js'); assert(html.indexOf('id="section-training-inputs"') < html.indexOf('class="bp-cta-stack"')); assert(html.indexOf('js/your-plan.js') < html.indexOf('src="js/planner.js'));
   assert(/function renderRaceEvents\(\) \{[^}]*renderTrainingInputs\(\)/.test(p)); assert(!p.includes('checkARacePromotion')); }
+// The goal choices read the same in Change race and Build My Plan.
+{ const html = src('index.html'); for (const [id, title, desc] of setup().Y.GOALS) { const i = html.indexOf(`data-race-goal="${id}"`), part = html.slice(i, html.indexOf('</button>', i)); assert(i > 0 && part.includes(`>${title}<`) && part.includes(`>${desc}<`), id); } }
 console.log('Your Plan changes, switches and deletes safely.');
