@@ -141,7 +141,7 @@ function deleteMeal(id) {
 /** Clears ALL saved meals */
 function clearNutrition() {
   if (!confirm("Delete all meal history? This cannot be undone.")) return;
-  localStorage.removeItem("meals");
+  DB.deleteData(["meals"]);
   renderTodaysSummary();
   renderNutritionHistory();
 }

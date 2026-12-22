@@ -2298,7 +2298,7 @@ function deleteWorkout(id) {
 /** Clears ALL saved workouts after confirmation */
 function clearWorkouts() {
   if (!confirm("Delete all workout history? This cannot be undone.")) return;
-  localStorage.removeItem("workouts");
+  DB.deleteData(["workouts"]);
   renderWorkoutHistory();
   if (typeof renderCalendar === "function") renderCalendar();
   if (typeof selectedDate !== "undefined" && selectedDate && typeof renderDayDetail === "function") {

@@ -1602,7 +1602,7 @@ function clearFutureWorkouts() {
 
 function clearRacesAndPlan() {
   if (!confirm("Delete all races and training plans? This cannot be undone.")) return;
-  ["events", "trainingPlan", "workoutSchedule"].forEach(k => localStorage.removeItem(k));
+  DB.deleteData(["events", "raceEvents", "trainingPlan", "workoutSchedule"]);
   if (typeof initGymStrengthToggle === "function") initGymStrengthToggle();
   _refreshAllViews();
   showClearMsg("Races and training plan cleared.");
@@ -1610,31 +1610,33 @@ function clearRacesAndPlan() {
 
 function clearAllData() {
   if (!confirm("Delete ALL data (workouts, meals, races, profile)? This cannot be undone.")) return;
-  ["workouts", "meals", "events", "trainingPlan", "workoutSchedule", "trainingNotes",
+  const lists = ["workouts", "meals", "events", "raceEvents", "trainingPlan", "workoutSchedule", "importedPlans"];
+  const others = ["trainingNotes",
    "profile", "foodPreferences", "nutritionAdjustments", "surveyComplete",
    "gymStrengthEnabled", "dayRestrictions", "personalRecords", "runningZones", "trainingZones",
    "hasOnboarded", "onboardingData", "hydrationEnabled", "nutritionEnabled",
    "hydrationLog", "hydrationSettings", "hydrationDailyTargetOz", "userLevel",
    "checkinHistory", "completedSessions", "savedWorkouts", "workoutRatings",
-   "trainingPreferences", "commHiddenIds", "userSharedWorkouts", "importedPlans",
+   "trainingPreferences", "commHiddenIds", "userSharedWorkouts",
    "calendarSync", "_calPkceVerifier", "equipmentRestrictions", "yogaTypes",
    "fitnessGoals", "uxLevelOverride", "measurementSystem", "activeTab",
    "theme", "notifSettings", "notifLog", "adherenceDismissed",
    "subscription", "recentScans", "stravaAuth", "stravaLastSync",
    "stravaOauthState", "savedMealPlans", "activeChallenges",
-   "completedChallenges", "workoutEffortFeedback", "calibrationSignals"].forEach(k => localStorage.removeItem(k));
+   "completedChallenges", "workoutEffortFeedback", "calibrationSignals"];
+  DB.deleteData(lists, others).then(ok => { if (!ok) showClearMsg("Deleted on this device, but your account could not be reached. Try again when you are online.", true); });
   if (typeof initGymStrengthToggle === "function") initGymStrengthToggle();
   loadProfileIntoForm();
   _refreshAllViews();
   showClearMsg("All data cleared.");
 }
 
-function showClearMsg(text) {
+function showClearMsg(text, isError) {
   const msg = document.getElementById("settings-clear-msg");
   if (!msg) return;
-  msg.style.color = "var(--color-success)";
+  msg.style.color = isError ? "var(--color-danger, #ef4444)" : "var(--color-success)";
   msg.textContent = text;
-  setTimeout(() => { msg.textContent = ""; }, 3000);
+  if (!isError) setTimeout(() => { if (msg.textContent === text) msg.textContent = ""; }, 3000);
 }
 
 function updateStorageDisplay() {
