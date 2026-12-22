@@ -83,6 +83,16 @@
     ['trainingPlan', 'workoutSchedule'].forEach(k => write(k, read(k, []).filter(e => !e || !gone.has(String(e.raceId)) || e.date < now
       || e.date === now && !!meta[k === 'trainingPlan' ? `session-plan-${e.date}-${e.raceId}` : `session-sw-${e.id}`])));
   }
+  // Workouts from an old plan that were never done: past, tied to a race `isOld` picks, and not completed.
+  // Anything the athlete logged or ticked off stays.
+  function withoutUnfinished(list, key, isOld) {
+    const now = today(), meta = read('completedSessions', {}), logged = new Set(read('workouts', []).map(w => w && w.completedSessionId).filter(Boolean));
+    return (list || []).filter(e => {
+      if (!e || !e.raceId || !(e.date < now) || !isOld(String(e.raceId))) return true;
+      const id = key === 'trainingPlan' ? `session-plan-${e.date}-${e.raceId}` : `session-sw-${e.id}`;
+      return !!meta[id] || logged.has(id);
+    });
+  }
   function buildMain() {
     const main = upcoming().filter(isMain)[0];
     if (!main) return;
@@ -140,12 +150,14 @@
     const r = read('events', []).find(e => e && e.id === id); if (!r) return;
     const mainRace = upcoming().filter(isMain)[0], hadPlan = !!mainRace && sessionsFor(mainRace.id).length > 0;
     const name = r.name || label(r.type), main = isMain(r), left = upcoming().filter(e => e.id !== id && !isMain(e)).length;
-    if (!root.confirm(main ? `Delete ${name} and all its upcoming workouts? Workouts you've completed stay.${left ? ' Your tune-up races stay too, and you can make one your main race.' : ''}` : `Remove ${name}? Your plan will be rebuilt without the easy days around it.`)) return;
+    if (!root.confirm(main ? `Delete ${name} and its workouts? Workouts you've completed stay.${left ? ' Your tune-up races stay too, and you can make one your main race.' : ''}` : `Remove ${name}? Your plan will be rebuilt without the easy days around it.`)) return;
     try {
       commit(() => {
         write('events', read('events', []).filter(e => !e || e.id !== id));
         write('raceEvents', read('raceEvents', []).filter(x => !sameRace(x, r)));
-        dropUpcoming([id]); // A main race with no workouts has nothing to rebuild.
+        dropUpcoming([id]);
+        if (main) ['trainingPlan', 'workoutSchedule'].forEach(k => write(k, withoutUnfinished(read(k, []), k, x => x === String(id))));
+        // A main race with no workouts has nothing to rebuild.
         if (!main && hadPlan) buildMain();
       });
       toast(main ? 'Plan deleted.' : 'Race removed.');
@@ -189,5 +201,5 @@
     } catch (e) { if (err) { err.textContent = e.message; err.hidden = false; } }
   }
 
-  root.YourPlan = { cards, edit, save, close, saveRace, makeMain, remove, rebuild, training, pickGoal, goalOf, label, GOALS };
+  root.YourPlan = { cards, edit, save, close, saveRace, makeMain, remove, rebuild, training, pickGoal, goalOf, label, withoutUnfinished, GOALS };
 })(window);

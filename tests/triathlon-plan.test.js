@@ -92,4 +92,8 @@ assert.strictEqual(again.workoutSchedule.length, next.workoutSchedule.length, 'r
 
 assert.throws(() => T.plan({ ...base, type: 'ironman', date: day(20) }), /too close/);
 const pv = T.previewHtml({ ...race, name: '<b>x</b>' }); assert(pv.includes('Biggest week') && !pv.includes('undefined') && !pv.includes('NaN'));
+// A plan starting midweek doesn't preview days that are already over.
+{ const mon = d => { const t = new Date(d + 'T00:00:00Z'); return new Date(t - ((t.getUTCDay() + 6) % 7) * 864e5).toISOString().slice(0, 10); };
+  const wed = new Date(Date.parse(mon(day(14)) + 'T00:00:00Z') + 2 * 864e5).toISOString().slice(0, 10), first = o => { const h = T.previewHtml({ ...base, type: 'ironman', triInputs: { weeklyHours: 9, startDate: o } }), i = h.indexOf('Week 1'); return h.slice(i, h.indexOf('Biggest week ·', i)); };
+  assert(/>Mon</.test(first(mon(wed))) && first(mon(wed)).startsWith('Week 1 ·')); assert(!/>(Mon|Tue)</.test(first(wed)) && />Wed</.test(first(wed)) && first(wed).startsWith('Week 1, starting')); }
 console.log(n + ' workouts add up. All connection checks hold.');
