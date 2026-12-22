@@ -271,18 +271,28 @@ function nextMonth() { calNext(); }
 
 // ─── Weekly overview bar ──────────────────────────────────────────────────────
 
+// Weekly hours in triathlon and running plans never include lifting, so show the two apart.
+function _weekTimeText(totalMin, strengthMin) {
+  const text = min => { const t = Math.round(min), h = Math.floor(t / 60), m = t % 60; return !h ? `${m}m` : m ? `${h}h ${m}m` : `${h}h`; };
+  const lift = Math.round(strengthMin), other = Math.round(totalMin) - lift;
+  if (totalMin <= 0) return "";
+  if (lift <= 0) return `${text(totalMin)} est.`;
+  return other > 0 ? `${text(other)} training + ${text(lift)} strength` : `${text(lift)} strength`;
+}
+
 function renderWeekOverview() {
   const el = document.getElementById("week-overview-bar");
   if (!el || calendarMode !== "week") { if (el) el.innerHTML = ""; return; }
 
   const weekDates = getWeekDates(currentWeekStart).map(d => d.toISOString().slice(0, 10));
-  let totalMin = 0, totalKm = 0;
+  let totalMin = 0, totalKm = 0, strengthMin = 0;
   const bySportKm = {};  // sport → total km for the week
   const byType = {};     // type → session count
 
   weekDates.forEach(dateStr => {
     const t = getDayTotals(dateStr);
     totalMin += t.totalMin;
+    strengthMin += t.strengthMin;
     totalKm  += t.totalKm;
     for (const [sport, km] of Object.entries(t.sportKm || {})) {
       bySportKm[sport] = (bySportKm[sport] || 0) + km;
@@ -320,13 +330,7 @@ function renderWeekOverview() {
 
   const unit = typeof getDistanceUnit === "function" ? getDistanceUnit() : "mi";
 
-  let timeStr = "";
-  if (totalMin >= 60) {
-    const h = Math.floor(totalMin / 60), m = Math.round(totalMin % 60);
-    timeStr = m > 0 ? `${h}h ${m}m` : `${h}h`;
-  } else if (totalMin > 0) {
-    timeStr = `${Math.round(totalMin)}m`;
-  }
+  const timeStr = _weekTimeText(totalMin, strengthMin);
 
   const SPORT_ICON_MAP = { run: ICONS.run, bike: ICONS.bike, swim: ICONS.swim };
 
@@ -364,7 +368,7 @@ function renderWeekOverview() {
         <span class="week-overview-label">This week</span>
       </div>
       <div class="week-overview-right">
-        ${timeStr ? `<span class="week-overview-time">${ICONS.clock} ${timeStr} est.</span>` : ""}
+        ${timeStr ? `<span class="week-overview-time">${ICONS.clock} ${timeStr}</span>` : ""}
         ${distItems.join("")}
         ${pills}
       </div>
@@ -3886,7 +3890,8 @@ function getDayTotals(dateStr) {
   const data = getDataForDate(dateStr);
   const restriction = data.restriction;
   const sessionRemoved = restriction && restriction.action === "remove";
-  let totalMin = 0, totalKm = 0;
+  let totalMin = 0, totalKm = 0, strengthMin = 0; // strengthMin is the part of totalMin spent lifting
+  const _isLift = w => /^(strength|weightlifting|bodyweight|hyroxStrength)$/.test(String(w.discipline || w.type || ""));
   const sportKm = {};   // { run, bike, swim } → km
   const _addKm = (sport, km) => {
     if (km <= 0) return;
@@ -3896,7 +3901,7 @@ function getDayTotals(dateStr) {
     if (key) sportKm[key] = (sportKm[key] || 0) + km;
     totalKm += km;
   };
-  if (sessionRemoved) return { totalMin, totalKm, sportKm };
+  if (sessionRemoved) return { totalMin, totalKm, sportKm, strengthMin };
 
   if (data.planEntry) {
     const p = data.planEntry;
@@ -3929,7 +3934,9 @@ function getDayTotals(dateStr) {
     }
   }
 
-  data.scheduledWorkouts.forEach(w => {
+  if (data.planEntry && _isLift(data.planEntry)) strengthMin = totalMin;
+
+  const _addScheduled = w => {
     // Actual logged duration (from completion) wins over any estimate.
     // scheduled workouts use session id `session-sw-${w.id}`.
     const actual = _parseDurMin(String(_getCompletionDuration(`session-sw-${w.id}`) || ""));
@@ -3972,9 +3979,10 @@ function getDayTotals(dateStr) {
     if (w.exercises && w.exercises.length > 0) {
       totalMin += _estimateStrengthSessionMin(w.exercises);
     }
-  });
+  };
+  data.scheduledWorkouts.forEach(w => { const before = totalMin; _addScheduled(w); if (_isLift(w)) strengthMin += totalMin - before; });
 
-  data.loggedWorkouts.forEach(w => {
+  const _addLogged = w => {
     const sport = w.type || "";
     const isRun = sport === "running" || sport === "run";
     let sessionMin = 0;
@@ -4029,9 +4037,10 @@ function getDayTotals(dateStr) {
 
     totalMin += (completionDur > 0 ? completionDur : sessionMin);
     if (sessionKm > 0) _addKm(sport, sessionKm);
-  });
+  };
+  data.loggedWorkouts.forEach(w => { const before = totalMin; _addLogged(w); if (_isLift(w)) strengthMin += totalMin - before; });
 
-  return { totalMin, totalKm, sportKm };
+  return { totalMin, totalKm, sportKm, strengthMin };
 }
 
 // ─── Day detail panel ─────────────────────────────────────────────────────────

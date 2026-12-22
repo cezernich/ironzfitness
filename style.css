@@ -6171,6 +6171,11 @@ input.completion-ex-name:focus {
   -webkit-overflow-scrolling: touch;
 }
 .week-overview-right::-webkit-scrollbar { display: none; }
+/* On phones the split time fills the row, so the sport counts go on a second line. */
+@media (max-width: 480px) {
+  .week-overview-bar { gap: 10px; }
+  .week-overview-right { flex-wrap: wrap; justify-content: flex-end; row-gap: 4px; }
+}
 .week-overview-time {
   display: inline-flex;
   align-items: center;
