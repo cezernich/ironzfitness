@@ -1764,7 +1764,13 @@ function saveTrainingZonesData(sport, data, options = {}) {
   // stamp lastUpdated so the staleness banner respects the write.
   if (options.replace && sport === "running" && typeof DB !== "undefined" && DB.invalidateLegacyRunningZones) DB.invalidateLegacyRunningZones();
   if (options.replace && data === null) delete all[sport];
-  else all[sport] = Object.assign({}, options.replace ? {} : (previous || {}), data, { lastUpdated: nowIso });
+  else {
+    // testedAt is when the number itself last changed. Saving the same number again (Build Plan does this
+    // every time) must not make an old test look new.
+    const same = previous && _zoneNumber(sport, previous) && _zoneNumber(sport, previous) === _zoneNumber(sport, Object.assign({}, options.replace ? {} : previous, data));
+    const testedAt = same ? previous.testedAt || previous.calculatedAt || previous.updatedAt || previous.lastUpdated || nowIso : nowIso;
+    all[sport] = Object.assign({}, options.replace ? {} : (previous || {}), data, { lastUpdated: nowIso, testedAt });
+  }
   localStorage.setItem("trainingZones", JSON.stringify(all));
   // Flush to Supabase without the 2s debounce. Zones drive pacing
   // across every generator, so losing the most recent edit to a
@@ -1796,6 +1802,14 @@ function saveTrainingZonesData(sport, data, options = {}) {
       }
     }
   } catch {}
+}
+
+// The one number a sport's zones are built from, as text, so two saves can be compared.
+function _zoneNumber(sport, z) {
+  if (sport === "biking") return z.ftp ? String(z.ftp) : "";
+  if (sport === "swimming") { const css = parseFloat(z.css || z.cssPace || z.tPaceSec); return css > 0 ? String(Math.round(css)) : ""; }
+  if (sport === "running") return z.referenceTime ? `${String(z.referenceDist).toLowerCase()} ${z.referenceTime}` : z.thresholdPace ? String(z.thresholdPace) : "";
+  return "";
 }
 
 // Returns true if the incoming data materially differs from the prior
