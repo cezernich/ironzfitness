@@ -1,9 +1,10 @@
-# IronZ triathlon method, v1.3.0
+# IronZ triathlon method, v1.4.0
 
 **Status: approved by the owner on 2026-12-21. Connected for admin accounts only.** Everyone else still gets triathlon plans from `js/planner.js` and the master spec. It must not open to other users until injury and illness changes are built.
 
 - **Numbers** live only in `triathlon-rules.json` in this folder. This document explains them. If the two disagree, the JSON wins and this document has a bug.
 - **Logic** is `js/triathlon-engine.js`: pure functions, no storage, network, clock or AI. It is the planned triathlon arc and weekly-volume stage of the Rule Engine (`js/plan-generator.js`), not a separate product path.
+- **Workouts** are picked and built in `js/triathlon-workouts.js`: pure functions, run only so far.
 - **Trips editor** is `js/triathlon-time-off.js`, used in Build Plan and from the race card.
 - **Connection** is `js/triathlon-plan.js`: reads the athlete, builds workouts and calendar sessions, and decides who can use it. A race built this way is stamped `planEngine: "steady"`.
 - **Browser copy:** after changing the JSON, run `node scripts/build-triathlon-rules.js`. A test fails if you forget.
@@ -251,6 +252,60 @@ Heart rate line: the top of Z2 (89% of threshold heart rate) when known, otherwi
 - Bike targets follow published age-group pacing. Most age-group Ironman rides land around 65 to 75% of FTP, so an Ironman bike is upper Z2 for almost everyone.
 - Run and swim targets are coaching values to check against real races.
 - The plan preview shows them in the athlete's own numbers.
+
+## Run workouts
+
+A workout is its zone, rep length and recovery. Those never change. Only the count does: reps, rounds, or the longest piece. Changing the zone, rep length or recovery makes a different workout.
+
+| Workout | Set | Range | Zone |
+|---|---|---|---|
+| Pick-Ups | 1 min hard, 1 min easy | 5 to 10 | Z4 |
+| Hill Repeats | 1 min uphill by feel, 2 min jog down | 6 to 12 | Z5 effort |
+| Short Bursts | 3 min, 2 min jog | 3 to 8 | Z5 |
+| Threshold Repeats | 8 min, 2 min jog | 2 to 5 | Z4 |
+| Steady Blocks | 10 min, 1 min jog | 2 to 6 | Z3 |
+| Fast Finish | Easy run, last 15 to 30 min faster | One block | Z3 |
+| Countdown | 5-4-3-2-1 min, 2 min jog between (1 min after the 2) | Starts at 4, 5 or 6 min | Z4, then Z5 for the 2 and the 1 |
+| Gear Changes | 6 min Z3, 3 min Z4, 1 min Z5 without stopping, 3 min jog between rounds | 2 to 5 rounds | Z3 to Z5 |
+
+**When each is used** (loading weeks rotate through the list in order)
+
+| | Workouts |
+|---|---|
+| Maintenance | Hill Repeats, Threshold Repeats, Countdown |
+| Build (early) | Short Bursts, Threshold Repeats, Countdown |
+| Build (late) | Threshold Repeats, Gear Changes, then Short Bursts (sprint, Olympic) or Steady Blocks (70.3, Ironman) |
+| Peak | Sprint: Short Bursts, Countdown, Threshold Repeats. Olympic: Threshold Repeats, Short Bursts, Gear Changes. 70.3 and Ironman: Steady Blocks, Gear Changes, Fast Finish |
+| Recovery weeks | Pick-Ups |
+| Taper | Threshold Repeats, or Steady Blocks for 70.3 and Ironman |
+
+**How the count is set**
+
+- The first time is the bottom of the range for beginners, one more for intermediate, two more for advanced.
+- Each time a workout comes back it can go up by one. Taper stays below the most reached.
+- It never uses more hard minutes than the week allows, or more than these in one run:
+
+| | Beginner | Intermediate | Advanced |
+|---|---|---|---|
+| Z5 | 12 | 18 | 24 |
+| Z4 | 24 | 32 | 40 |
+| Z3, and all hard work together | 40 | 50 | 60 |
+
+- Leftover hard time becomes one or two Z3 pieces of 5 to 10 minutes. The rest is easy running, so a week can end up easier than 80/20 (about 82% easy on average), never harder.
+- If a workout can't fit, the next one in the list is tried, then Pick-Ups, then an easy run.
+
+**Warm-up and cool-down count toward the session time and are never squeezed**
+
+| Fastest zone in the main set | Warm-up | Cool-down |
+|---|---|---|
+| Z5 | 15 min with 4 strides | 10 min |
+| Z4 | 12 min with 3 strides | 8 min |
+| Z3 | 10 min | 5 min |
+| Any, in a session under 45 min | 8 min, with 2 strides for Z4 and Z5 | 5 min |
+
+A Fast Finish warms up in its own easy running. A run off the bike has no warm-up. Easy runs under 20 minutes have neither.
+
+**Strides** are 20 seconds at Z6 with 40 seconds easy. One easy run in each loading week gets 6, 8 or 10 by level. They don't count as hard.
 
 ## Midweek check
 
