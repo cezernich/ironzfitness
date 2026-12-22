@@ -403,7 +403,8 @@
   // the "Edit" button on the Active Training Inputs card so users
   // can tweak day-to-day composition without re-answering every
   // question from sport selection onward.
-  function openBuildPlanEdit(planId) {
+  // raceId: edit the training for that saved race, using its own current name, date and goal.
+  function openBuildPlanEdit(planId, raceId) {
     _state.mode = "buildplan";
     _resetBuildPlanState();
     _state._editingPlanId = planId || null;
@@ -458,6 +459,17 @@
         }
       }
     } catch {}
+    _state._editingRaceId = null;
+    const saved = raceId && (_lsGet("events", []) || []).find(e => e && e.id === raceId);
+    if (saved) {
+      const back = { fiveK: "5k", tenK: "10k", centuryRide: "century", hyroxDoubles: "hyrox" }, cat = { sprint: "triathlon", olympic: "triathlon", halfIronman: "triathlon", ironman: "triathlon", centuryRide: "cycling", granFondo: "cycling", hyrox: "hyrox", hyroxDoubles: "hyrox" };
+      const race = { name: saved.name, category: cat[saved.type] || "running", type: back[saved.type] || saved.type, date: saved.date, priority: "A", goal: window.YourPlan.goalOf(saved) || "finish", triInputs: saved.triInputs };
+      _state._editingRaceId = raceId;
+      _state.currentRace = race;
+      _state.raceEvents = [race];
+      _state.trainingGoals = ["race"];
+      (_RACE_SPORTS[race.category] || []).forEach(x => { if (!_state.selectedSports.includes(x)) _state.selectedSports.push(x); });
+    }
     _state.thresholds = _loadExistingThresholds();
     _clearBuildPlanScreens();
     _openBuildPlanOverlay();
@@ -610,6 +622,7 @@
     _state.schedule = { mon: [], tue: [], wed: [], thu: [], fri: [], sat: [], sun: [] };
     _state._editingPlanId = null;
     _state._editing = false;
+    _state._editingRaceId = null;
     _state.triInputs = null;
     // Reset the "user touched the schedule chips" flag so a fresh Build
     // Plan run starts clean. Flipped true by any chip add/remove/drag so
@@ -1349,7 +1362,7 @@
     const hint = document.getElementById("bp-v2-race-priority-hint");
     if (hint) {
       const name = existing.name || existing.type || "your current A race";
-      hint.textContent = `You're already training for ${name}. Your plan is built around one main race, and gets easier around tune-up races.`;
+      hint.textContent = `You're already training for ${name}. If you pick this as your main race, ${name} becomes a tune-up race. You can remove it in Your Plan.`;
     }
     // No default: a wrong guess here means the athlete never gets the plan they came for.
     _state.currentRace.priority = "";
@@ -4262,7 +4275,11 @@
           delete mine.level; // the engine works level out from test numbers
           delete mine.preferences;
           _state._triSameRace = same;
-        } else _state._triSameRace = null;
+        } else {
+          _state._triSameRace = null;
+          // Editing keeps the same race. Without this the old copy stayed as a second race.
+          if (_state._editingRaceId) { legacyEvents[0].id = _state._editingRaceId; _state._triSameRace = e => e && e.id === _state._editingRaceId; }
+        }
         const replacesARace = legacyEvents.some(e => (e.priority || "A").toUpperCase() === "A");
         const existing = (_lsGet("events", []) || []).filter(e => !(_state._triSameRace && _state._triSameRace(e))).map(e =>
           replacesARace && e.date >= today && (e.priority || "A").toUpperCase() === "A"
@@ -5296,6 +5313,7 @@
       date: r.date,
       priority: r.priority || "A",
       level: "intermediate",
+      ...(r.goal && r.priority !== "B" && { goal: r.goal }), // the planner reads it, and Your Plan shows it
     }));
   }
   function _goToTrainingTab() {

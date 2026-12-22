@@ -825,9 +825,8 @@ function buildStatsPRs() {
 }
 
 // Trophy case of completed races. Replaces the old Next Race card
-// that used to live in Stats — the Next Race banner now sits at the
-// top of the Training tab via planner.js renderNextRaceBanner(),
-// since that's where upcoming-race context actually matters.
+// that used to live in Stats — upcoming races are in
+// Your Plan at the top of the Training tab (js/your-plan.js).
 // Fixed race distances we can derive pace from. Keyed by race.type — only
 // the pure-running distances get a pace line on the trophy card; tris and
 // cycling events don't (pace isn't as meaningful across mixed disciplines

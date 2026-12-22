@@ -859,6 +859,7 @@ function init() {
       if (keys.includes("hydrationLog") && typeof renderHydration === "function") renderHydration();
       if ((keys.includes("completedSessions") || keys.includes("workoutSchedule") || keys.includes("workouts"))
           && typeof renderCalendar === "function") renderCalendar();
+      if (["events", "workoutSchedule", "trainingPlan"].some(k => keys.includes(k)) && typeof renderTrainingInputs === "function") renderTrainingInputs();
       if (typeof selectedDate !== "undefined" && selectedDate && typeof renderDayDetail === "function") {
         renderDayDetail(selectedDate);
       }

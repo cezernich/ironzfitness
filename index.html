@@ -185,10 +185,11 @@
       <!-- Training conflict banner -->
       <div id="training-conflict-banner" style="display:none"></div>
 
-      <!-- Next Race banner — filled by renderNextRaceBanner(). Empty when
-           the user has no upcoming races; otherwise renders a small card
-           with the nearest race + countdown. -->
-      <div id="training-next-race-banner"></div>
+      <!-- Your Plan: the race(s) and plan being followed, with every way to change them (js/your-plan.js) -->
+      <section class="card" id="section-training-inputs">
+        <h2>Your Plan</h2>
+        <div id="training-inputs-list"></div>
+      </section>
 
       <!-- Build My Plan (v2) + Create Your Own Plan entry cards -->
       <div class="bp-cta-stack">
@@ -218,18 +219,18 @@
       <!-- Goals Section -->
       <section class="card collapsible is-collapsed" id="goals-section">
         <div class="card-toggle" onclick="toggleSection('goals-section')">
-          <h2>Goals</h2>
+          <h2>Activity Targets</h2>
           <span class="card-chevron">▾</span>
         </div>
         <div class="card-body">
+          <p class="hint">Weekly, monthly or yearly targets to track, like 3 runs a week. They don't change your plan.</p>
           <div id="goals-content"></div>
         </div>
       </section>
 
       <!-- Build a Plan (legacy section) — hidden; replaced by the
            standalone Build Plan overlay (#bp-v2-overlay) triggered
-           from the "Build My Plan" CTA above. Races live in Active
-           Training Inputs now, not here. Kept in DOM so downstream
+           from the "Build My Plan" CTA above. Races live in Your Plan now, not here. Kept in DOM so downstream
            scripts (switchBuildPlanTab, etc.) don't null-ref. -->
       <section class="card collapsible is-collapsed" id="section-build-plan" style="display:none">
         <div class="card-toggle" onclick="toggleSection('section-build-plan')">
@@ -249,9 +250,6 @@
             <div id="section-race-events">
               <div id="race-form-container"></div>
               <p id="race-save-msg" class="save-msg"></p>
-              <div id="race-events-list">
-                <p class="empty-msg">No races added yet.</p>
-              </div>
             </div>
           </div>
 
@@ -530,7 +528,7 @@
                   <div class="form-row csi-plan-name-row">
                     <label for="csi-plan-name">Plan name</label>
                     <input type="text" id="csi-plan-name" placeholder="e.g. Spring · Boston Block" maxlength="80" />
-                    <div class="csi-plan-name-hint">Shown on your home-screen Active Training Inputs card.</div>
+                    <div class="csi-plan-name-hint">Shown under Your Plan in the Training tab.</div>
                   </div>
                   <div id="csi-review" class="csi-review"></div>
                   <div class="csi-step-actions">
@@ -644,12 +642,11 @@
       <!-- Training Preferences -->
       <section class="card collapsible is-collapsed" id="section-training-prefs">
         <div class="card-toggle" onclick="toggleSection('section-training-prefs')">
-          <h2>Training Preferences</h2>
+          <h2>Exercises to Avoid</h2>
           <span class="card-chevron">▾</span>
         </div>
         <div class="card-body">
           <p class="hint">Exercises listed here will never be included in generated or AI workouts.</p>
-          <h3 class="pref-section-label">Exercises to Avoid</h3>
           <div class="pref-tag-list" id="avoided-exercises-list"></div>
           <div class="pref-add-row">
             <input type="text" id="avoided-exercise-input" class="pref-input"
@@ -660,17 +657,6 @@
         </div>
       </section>
 
-      <!-- Active Training Inputs -->
-      <section class="card collapsible is-collapsed" id="section-training-inputs">
-        <div class="card-toggle" onclick="toggleSection('section-training-inputs')">
-          <h2>Active Training Inputs</h2>
-          <span class="card-chevron">▾</span>
-        </div>
-        <div class="card-body">
-          <p class="hint">Everything currently shaping your plan — races, scheduled workouts, and custom notes.</p>
-          <div id="training-inputs-list"></div>
-        </div>
-      </section>
 
     </div><!-- end #tab-training -->
 
@@ -1945,7 +1931,7 @@
           <span class="card-chevron">▾</span>
         </div>
         <div class="card-body">
-          <p class="hint">Permanently delete stored data. This cannot be undone.</p>
+          <p class="hint">Permanently delete stored data. This cannot be undone. To change or delete just your race or plan, go to <a href="#" onclick="showTab('training');return false">Your Plan</a> in the Training tab.</p>
 
           <div class="settings-danger-grid">
             <div class="settings-danger-pair">
@@ -3978,6 +3964,7 @@
   <script src="js/triathlon-workouts.js"></script>
   <script src="js/triathlon-plan.js"></script>
   <script src="js/triathlon-time-off.js"></script>
+  <script src="js/your-plan.js"></script>
   <script src="js/planner.js"></script>
   <!-- Triathlon gear checklist (SPEC_triathlon_gear_checklist.md) — data + modal -->
   <script src="js/gear-checklist.js"></script>
@@ -4538,15 +4525,15 @@
               <div class="ob-v2-race-goals">
                 <button type="button" class="ob-v2-race-goal is-selected" data-race-goal="finish" onclick="OnboardingV2._selectRaceGoal(this)">
                   <span class="ob-v2-race-goal-title">Finish</span>
-                  <span class="ob-v2-race-goal-desc">Train to cross the finish line strong. Focused on building endurance safely with a gradual progression.</span>
+                  <span class="ob-v2-race-goal-desc">Fewest hours. Get to the line feeling good.</span>
                 </button>
                 <button type="button" class="ob-v2-race-goal" data-race-goal="get_faster" onclick="OnboardingV2._selectRaceGoal(this)">
-                  <span class="ob-v2-race-goal-title">Get Faster</span>
-                  <span class="ob-v2-race-goal-desc">Train to improve your speed and fitness. More intensity, structured workouts, and real accountability.</span>
+                  <span class="ob-v2-race-goal-title">Get faster</span>
+                  <span class="ob-v2-race-goal-desc">A solid step up in training.</span>
                 </button>
                 <button type="button" class="ob-v2-race-goal" data-race-goal="pr" onclick="OnboardingV2._selectRaceGoal(this)">
-                  <span class="ob-v2-race-goal-title">PR</span>
-                  <span class="ob-v2-race-goal-desc">Train for your best performance. Aggressive progression, high-intensity sessions, and a plan that pushes your limits.</span>
+                  <span class="ob-v2-race-goal-title">Set a PR</span>
+                  <span class="ob-v2-race-goal-desc">The most hours.</span>
                 </button>
               </div>
             </div>
