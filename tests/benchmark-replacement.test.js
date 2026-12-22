@@ -28,4 +28,10 @@ c._persistThresholdsToZones({run:{mode:'test'}});
 load(app,'function loadTrainingZones(','function saveTrainingZonesData(');
 assert.strictEqual(c.loadTrainingZones('running'),null);
 assert.strictEqual(JSON.parse(values.get('runningZones')),null);
+// Saving the same number again keeps its test date. A new number gets today's date.
+{ const old='2026-01-05T00:00:00.000Z',tested=k=>JSON.parse(values.get('trainingZones'))[k].testedAt;
+values.set('trainingZones',JSON.stringify({biking:{ftp:250,calculatedAt:old},swimming:{cssPace:110,calculatedAt:old},running:{referenceDist:'5K',referenceTime:'22:00',testedAt:old,calculatedAt:'2026-06-01T00:00:00.000Z'}}));
+const save=(ftp,time)=>c._persistThresholdsToZones({run:{mode:'known',method:'race',raceDist:'5k',raceTime:time},bike:{mode:'known',method:'ftp',ftp:String(ftp)},swim:{mode:'known',method:'pace',cssPace:'110'}});
+save(250,'22:00');save(250,'22:00');for(const k of ['biking','swimming','running'])assert.strictEqual(tested(k),old,k);
+save(260,'21:30');assert(tested('biking')>old&&tested('running')>old);assert.strictEqual(tested('swimming'),old); }
 console.log('Race-result replacement, coherent CSS, partial/full max clearing, history, and retry queue verified');

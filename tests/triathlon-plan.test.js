@@ -26,6 +26,12 @@ let a = plain(T.readAthlete()); assert(Math.abs(a.weightKg - 68.04) < 0.1 && a.s
 assert(a.run5kSec > 1420 && a.run5kSec < 1450, '10K 50:00 is about a 24:00 5K');
 store.trainingZones = JSON.stringify({ biking: null, swimming: null, running: null }); a = plain(T.readAthlete()); assert(!a.ftp && !a.cssSecPer100 && !a.run5kSec);
 
+// Test dates: the saved one, or a newer logged test for that sport.
+store.profile = JSON.stringify({ last_test: { sport: 'bike', recorded_at: '2026-12-10T09:00:00Z' } });
+store.trainingZones = JSON.stringify({ biking: { ftp: 200, testedAt: '2026-08-01T00:00:00Z' }, running: { referenceDist: '5K', referenceTime: '22:00', calculatedAt: '2026-09-02T00:00:00Z' }, swimming: { css: 110 } });
+assert.deepStrictEqual(plain(T.readAthlete()).testedOn, { bike: '2026-12-10', run: '2026-09-02' });
+store.profile = JSON.stringify({ birthday: '1990-01-01', gender: 'female', weight: '150' }); store.trainingZones = '{}';
+
 // Workouts always add up to the planned time and hard minutes.
 let n = 0;
 const steps = (wk, share, label) => wk.sessions.filter(s => s.type !== 'race' && s.type !== 'test').forEach(s => {
