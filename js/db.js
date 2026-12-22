@@ -694,6 +694,23 @@ const DB = (() => {
     }
   }
 
+  // Delete data for good, on this device and in the account. Removing a key from localStorage alone is not
+  // enough: the next load pulls the account's copy back. Lists become [] (a synced "nothing here" state that
+  // also empties their tables); every other key loses its account row. Resolves false if the account was not reached.
+  const _LIST_SYNC = { workouts: () => syncWorkouts(), workoutSchedule: () => syncSchedule(), trainingPlan: () => syncTrainingPlan(), events: () => syncEvents() };
+  async function deleteData(lists, others = []) {
+    lists.forEach(key => { _lsSet(key, []); (_LIST_SYNC[key] || (() => syncKey(key)))(); });
+    others.forEach(key => { clearTimeout(_keyTimers[key]); delete _keyTimers[key]; localStorage.removeItem(key); _clearPending(key); });
+    if (!others.length) return true;
+    try {
+      const uid = await _userId();
+      if (!uid) return false;
+      const { error } = await _client().from('user_data').delete().eq('user_id', uid).in('data_key', others);
+      if (error) console.warn('DB: deleteData error', error.message);
+      return !error;
+    } catch (e) { console.warn('DB: deleteData offline', e && e.message); return false; }
+  }
+
   // Force-flush a pending debounced sync and await the Supabase upsert.
   // Callers that need a strong write guarantee — e.g. the Training Zones
   // save buttons, where losing a CSS/FTP edit to a refresh race breaks
@@ -1364,6 +1381,7 @@ const DB = (() => {
     syncKey,
     invalidateLegacyRunningZones,
     flushKey,
+    deleteData,
     previewPlanBuild,
     savePlanBuild,
     planBuildNeedsReload: () => _planBuildReloadRequired,
