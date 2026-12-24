@@ -134,12 +134,12 @@
     const now = today();
     const text = root.withCalendarBatch(() => {
       const r = range(now), i = r.starts.indexOf(r.here);
-      const phase = r.plan ? phaseText({ phases: phasesFor(r.starts, r.plan.entries) }, i) : '';
-      if (phase) return phase;
+      const phase = r.plan && phaseAt({ phases: phasesFor(r.starts, r.plan.entries) }, i);
+      if (phase && phase.name) return phase.name;
       const min = readWeek(r.here, now).planned;
-      return min > 0 ? `${time(min)} planned this week` : 'See your weeks at a glance';
+      return min > 0 ? `${time(min)} this week` : '';
     });
-    return `<button type="button" class="to-btn" onclick="TrainingOverview.open()">${svg('M4 20v-5M9 20v-9M14 20V5M19 20v-7').replace('<svg', '<svg class="icon"')}<span class="to-btn-text"><b>Training overview</b><small>${esc(text)}</small></span>${svg('M9 5l7 7-7 7').replace('<svg', '<svg class="icon"')}</button>`;
+    return `<button type="button" class="to-btn" onclick="TrainingOverview.open()">${svg('M4 20v-5M9 20v-9M14 20V5M19 20v-7').replace('<svg', '<svg class="icon"')}<span class="to-btn-text"><b>Training overview</b> <small>${esc(text)}</small></span>${svg('M9 5l7 7-7 7').replace('<svg', '<svg class="icon"')}</button>`;
   }
 
   // ---- This week ----

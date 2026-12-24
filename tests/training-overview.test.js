@@ -15,6 +15,7 @@ function setup(store) {
   return { T: w.TrainingOverview, reads: () => reads };
 }
 let id = 0;
+function setupToday() { const d = new Date(), t = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; return setup({ events: [{ id: 'R', name: 'Lake', date: add(t, 70), priority: 'A' }], workoutSchedule: [{ id: 'a', date: t, discipline: 'run', duration: 30, phase: 'Build', raceId: 'R' }] }).T; }
 const s = (date, discipline, duration, more) => ({ id: 's' + (++id), date, discipline, type: discipline, duration, source: 'onboarding_v2', ...more });
 const at = (week, day, ...a) => s(add(MON, week * 7 + day), ...a);
 
@@ -35,6 +36,7 @@ const at = (week, day, ...a) => s(add(MON, week * 7 + day), ...a);
   assert.strictEqual(S.weeks[7].races.length, 1); assert.strictEqual(S.weeks[7].planned, 90, 'the race itself is not training time');
   assert(reads() < 15, 'saved lists are parsed once, not once a day: ' + reads());
   assert(T.weekHtml(S).includes('data-bike'), 'icons come from the global const');
+  assert(/Training overview<\/b> <small>(Maintenance|Build|Peak|Taper)</.test(setupToday().buttonHtml()), 'the button names the current phase');
   const week = T.weekHtml(S), season = T.seasonHtml(S, { tab: 'season', sel: 0, zoom: -1 });
   assert(week.includes('5h training + 1h strength'), 'lifting stays apart from training hours');
   assert(week.includes('Easy 75%') && week.includes('Moderate and hard 25%')); assert(!week.includes('Training for something?'));
