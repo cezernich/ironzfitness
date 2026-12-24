@@ -127,8 +127,9 @@
       // the JSONB blob where `isCompletion` lives — we need it to match
       // the athlete's history dedup (workouts.js filterWorkoutHistory).
       const completedRes = await sb.from("workouts")
-        .select("id, user_id, name, type, date, duration_minutes, completed, notes, created_at, data")
+        .select("id, user_id, name, type, date, duration_minutes, completed, notes, created_at, source, data")
         .eq("user_id", clientId)
+        .or("source.is.null,source.neq.strava") // Strava data is for its owner only
         .order("date", { ascending: false })
         .limit(60);
 

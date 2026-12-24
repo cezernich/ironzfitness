@@ -2230,6 +2230,7 @@ function deleteWorkout(id) {
   let workouts = loadWorkouts();
   const deleted = workouts.find(w => String(w.id) === String(id));
   workouts = workouts.filter(w => String(w.id) !== String(id));
+  StravaData.hide([deleted]);
 
   // Also remove any isCompletion record generated from this workout (keyed as session-log-<id>)
   const sessionKey = `session-log-${id}`;
@@ -2298,6 +2299,7 @@ function deleteWorkout(id) {
 /** Clears ALL saved workouts after confirmation */
 function clearWorkouts() {
   if (!confirm("Delete all workout history? This cannot be undone.")) return;
+  StravaData.hideAllLocal();
   DB.deleteData(["workouts"]);
   renderWorkoutHistory();
   if (typeof renderCalendar === "function") renderCalendar();

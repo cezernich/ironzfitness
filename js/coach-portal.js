@@ -80,11 +80,11 @@
       // which holds BOTH planned-but-not-completed entries AND completion
       // receipts (isCompletion=true). The canonical "this is a completed
       // session" check used by calendar.js is:
-      //   isCompletion === true || source === "strava"
+      //   isCompletion === true
+      // Strava imports are never shown to a coach (Strava API Policy 2.3).
       // — `completed` defaults to true on every shaped row, so it's not a
       // useful filter on its own. We post-filter in JS rather than the
-      // SQL because isCompletion lives inside the JSONB `data` column and
-      // Strava imports are flagged via the top-level `source` column.
+      // SQL because isCompletion lives inside the JSONB `data` column.
       const since = new Date();
       since.setHours(0, 0, 0, 0);
       const completionsRes = await client.from("workouts")
@@ -95,7 +95,7 @@
       _todayCompletions = {};
       for (const w of (completionsRes.data || [])) {
         const isCompletion = !!(w.data && w.data.isCompletion);
-        if (!isCompletion && w.source !== "strava") continue;
+        if (!isCompletion || StravaData.isStravaWorkout(w)) continue;
         if (!_todayCompletions[w.user_id]) _todayCompletions[w.user_id] = [];
         _todayCompletions[w.user_id].push(w);
       }
@@ -134,10 +134,10 @@
           for (const w of wList) {
             if (!w || w.date !== todayStr) continue;
             // Same gating as the structured-table loop above — only
-            // explicit completion receipts (isCompletion=true) and
-            // Strava imports count. Planned but un-completed entries
+            // explicit completion receipts (isCompletion=true)
+            // count, never Strava imports. Planned but un-completed entries
             // share the `workouts` array but aren't training events.
-            if (w.isCompletion !== true && w.source !== "strava") continue;
+            if (w.isCompletion !== true || StravaData.isStravaWorkout(w)) continue;
             if (w.id && seenIds.has(w.id)) continue;
             _todayCompletions[cid].push({
               id: w.id || null,

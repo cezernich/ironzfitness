@@ -436,6 +436,12 @@ const DB = (() => {
 
   const userOutcomes = _userTable('user_outcomes', 'userOutcomes');
 
+  // Strava imports stay on the device (see strava-data.js). Every write to the
+  // account goes through _forAccount and every read back through _fromAccount.
+  const _strava = (typeof window !== 'undefined' && window.StravaData) || null;
+  const _forAccount = (key, value) => _strava ? _strava.forAccount(key, value) : value;
+  const _setFromAccount = (key, value) => _lsSet(key, _strava ? _strava.fromAccount(key, value) : value);
+
   // ── Generic key-value sync (user_data table) ──────────────────────────────
   // For all remaining localStorage keys that need cross-device sync.
 
@@ -585,7 +591,7 @@ const DB = (() => {
         .upsert({
           user_id: uid,
           data_key: lsKey,
-          data_value: val,
+          data_value: _forAccount(lsKey, val),
           updated_at: new Date().toISOString(),
         }, { onConflict: 'user_id,data_key' });
       if (error) {
@@ -813,7 +819,7 @@ const DB = (() => {
         .eq('user_id', uid);
       if (error || !data) return;
       for (const row of data) {
-        _lsSet(row.data_key, row.data_value);
+        _setFromAccount(row.data_key, row.data_value);
       }
     } catch {}
   }
@@ -833,7 +839,7 @@ const DB = (() => {
         .eq('data_key', lsKey)
         .maybeSingle();
       if (error || !data) return false;
-      _lsSet(lsKey, data.data_value);
+      _setFromAccount(lsKey, data.data_value);
       return true;
     } catch { return false; }
   }
@@ -898,7 +904,7 @@ const DB = (() => {
         const raw = _lsGet(m.lsKey);
         if (!raw) continue;
 
-        const arr = Array.isArray(raw) ? raw : [raw];
+        const arr = _forAccount(m.lsKey, Array.isArray(raw) ? raw : [raw]);
         if (arr.length === 0) continue;
 
         const rows = arr.map(item => m.shape(item, uid)).filter(Boolean);
@@ -933,7 +939,7 @@ const DB = (() => {
           .upsert({
             user_id: uid,
             data_key: key,
-            data_value: val,
+            data_value: _forAccount(key, val),
             updated_at: new Date().toISOString(),
           }, { onConflict: 'user_id,data_key' });
         if (error) {
@@ -1127,7 +1133,7 @@ const DB = (() => {
       // Key never existed — nothing to sync. Distinct from "empty array"
       // which is a meaningful state (user deleted everything).
       if (raw == null) return;
-      const arr = Array.isArray(raw) ? raw : [raw];
+      const arr = _forAccount(lsKey, Array.isArray(raw) ? raw : [raw]);
       const rows = arr.map(item => shapeFn(item, uid)).filter(Boolean);
 
       try {
@@ -1190,7 +1196,7 @@ const DB = (() => {
   // the commit pipeline. The full bulk sync still runs on its normal
   // cadence, so this is purely a "make the new row land NOW" path.
   async function flushSingleWorkout(workout) {
-    if (!workout) return;
+    if (!workout || (_strava && _strava.isStravaWorkout(workout))) return;
     try {
       const uid = await _userId();
       if (!uid) return;
@@ -1319,7 +1325,7 @@ const DB = (() => {
         if (payload.eventType === 'DELETE') {
           try { localStorage.removeItem(key); } catch {}
         } else if (payload.new && payload.new.data_value !== undefined) {
-          _lsSet(key, payload.new.data_value);
+          _setFromAccount(key, payload.new.data_value);
         }
         _changedKeys.add(key);
         clearTimeout(_refreshTimer);

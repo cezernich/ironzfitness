@@ -5,9 +5,10 @@
 // fetching now runs in Supabase Edge Functions (strava-auth,
 // strava-callback, strava-sync). The client only:
 //   - Calls strava-auth to get the authorize URL, then redirects
-//   - Reads strava_tokens / strava_activities for connected state + history
+//   - Reads strava_tokens for connected state
 //   - Mirrors synced activities into localStorage.workouts so calendar +
-//     history render them alongside manually-logged workouts
+//     history render them alongside manually-logged workouts. They stay on
+//     the device for at most 7 days per fetch; see strava-data.js for the rules
 
 const STRAVA_TYPE_MAP = {
   Run:            "running",
@@ -340,7 +341,7 @@ async function syncStravaNow(opts) {
     console.log("[Strava] sync — invoke result:", { synced: data?.synced, error });
     if (error) throw error;
     const synced = (data && data.synced) || 0;
-    const activities = (data && data.activities) || [];
+    const activities = data && data.activities;
 
     // Mirror synced activities into localStorage.workouts so calendar +
     // history render them alongside manually-logged workouts. Dedup by
@@ -368,88 +369,59 @@ async function syncStravaNow(opts) {
   }
 }
 
+// Replaces this device's Strava imports with what Strava just returned, so an
+// activity edited or deleted on Strava changes here too.
 function _mergeStravaIntoLocalWorkouts(activities) {
-  if (!activities || !activities.length) return;
+  if (!Array.isArray(activities)) return;
   let workouts = [];
   try { workouts = JSON.parse(localStorage.getItem("workouts") || "[]"); } catch {}
-  const existingByStravaId = {};
-  // Round-trip prevention: any local workout we previously pushed to
-  // Strava has its returned activity id stored as `stravaUploadId`. The
-  // next sync will see that same activity coming back from Strava — skip
-  // those so we don't duplicate.
-  const uploadedStravaIds = new Set();
-  workouts.forEach(w => {
-    if (w.stravaId) existingByStravaId[String(w.stravaId)] = w;
-    if (w.stravaUploadId) uploadedStravaIds.add(String(w.stravaUploadId));
-  });
+  // Round-trip prevention: a workout we pushed to Strava has the returned
+  // activity id in `stravaUploadId`. Skip it when it comes back.
+  const uploadedStravaIds = new Set(workouts.filter(w => w.stravaUploadId).map(w => String(w.stravaUploadId)));
+  const fetchedAt = new Date().toISOString();
 
-  // Strava imports are completed by definition — Strava only logs activities
-  // the athlete actually did. Mirror that into the same completedSessions
-  // localStorage entry that manual completions write to so calendar.js
-  // isSessionComplete() returns true and the green session-card--completed
-  // styling kicks in.
-  let completionMeta = {};
-  try { completionMeta = JSON.parse(localStorage.getItem("completedSessions") || "{}"); } catch {}
-
-  let added = 0;
+  const imports = [];
   activities.forEach(a => {
-    const key = String(a.id);
-    if (uploadedStravaIds.has(key)) return; // round-trip skip
-    const localType = STRAVA_TYPE_MAP[a.type] || "general";
+    if (uploadedStravaIds.has(String(a.id)) || StravaData.isHidden(a.id)) return;
     const date = (a.start_date_local || a.start_date || "").slice(0, 10);
     if (!date) return;
 
     const durationMin = Math.round((a.moving_time || 0) / 60);
-    const distanceKm = a.distance ? (a.distance / 1000) : null;
-    const distanceStr = distanceKm ? `${distanceKm.toFixed(2)} km` : null;
-    // Use the Strava activity's own start time as the completion timestamp
-    // when available, else the date midnight.
-    const completedAt = a.start_date_local || a.start_date || (date + "T00:00:00.000Z");
-
     const workout = {
       id: "strava-" + a.id,
       stravaId: a.id,
+      stravaFetchedAt: fetchedAt,
       date,
       name: a.name || "Strava activity",
-      type: localType,
+      type: STRAVA_TYPE_MAP[a.type] || "general",
       notes: "Imported from Strava",
       source: "strava",
       duration: durationMin ? String(durationMin) : null,
-      distance: distanceStr,
+      distance: a.distance ? `${(a.distance / 1000).toFixed(2)} km` : null,
       avgWatts: null,
-      // Mark complete on the workout object itself for any reader that
-      // walks workouts[] directly instead of going through completedSessions.
+      // Strava only logs activities the athlete did. Mark complete on the
+      // workout itself for any reader that walks workouts[] directly.
       completed: true,
-      completedAt,
+      completedAt: a.start_date_local || a.start_date || (date + "T00:00:00.000Z"),
     };
-
     if (a.average_heartrate) workout.avgHr = Math.round(a.average_heartrate);
     if (a.suffer_score)      workout.sufferScore = a.suffer_score;
     if (a.map_summary_polyline) workout.mapPolyline = a.map_summary_polyline;
-
-    if (existingByStravaId[key]) {
-      // Update in place — keeps ordering stable
-      Object.assign(existingByStravaId[key], workout);
-    } else {
-      workouts.unshift(workout);
-      added++;
-    }
-
-    // Tag the corresponding session card as complete. The card id matches
-    // calendar.js buildLoggedWorkoutCard (`session-log-${w.id}`).
-    const cardId = `session-log-${workout.id}`;
-    completionMeta[cardId] = {
-      completedAt,
-      duration: workout.duration || null,
-      source: "strava",
-    };
+    imports.push(workout);
   });
 
-  localStorage.setItem("workouts", JSON.stringify(workouts));
-  if (typeof DB !== "undefined" && DB.syncWorkouts) DB.syncWorkouts();
-  localStorage.setItem("completedSessions", JSON.stringify(completionMeta));
-  if (typeof DB !== "undefined" && DB.syncKey) DB.syncKey("completedSessions");
-  localStorage.setItem("stravaLastLocalSync", new Date().toISOString());
+  // Also marks each import's card complete. No DB sync: imports are not saved
+  // to the account.
+  StravaData.setLocal(imports);
+  localStorage.setItem("stravaLastLocalSync", fetchedAt);
+}
+
+// Refresh once a day on app start. Without it, imports would disappear 7 days
+// after the last manual sync, and a second device would never get them.
+async function autoSyncStrava() {
+  const last = Date.parse(localStorage.getItem("stravaLastLocalSync") || "");
+  if (Date.now() - last < 86400000) return;
+  if (await isStravaConnected()) await syncStravaNow({ silent: true });
 }
 
 /* =====================================================================
@@ -1750,23 +1722,37 @@ function _showStravaSharePrompt(workout) {
    DISCONNECT
    ===================================================================== */
 
+// Revokes our access at Strava and deletes everything imported from it.
 async function disconnectStrava() {
-  if (!confirm("Disconnect Strava? Already-imported activities stay in your history.")) return;
+  if (!confirm("Disconnect Strava? Your imported Strava activities will be removed from IronZ. Nothing on Strava changes.")) return;
   const sb = _stravaClient();
   if (!sb) return;
-  const userId = await _stravaUserId();
-  if (!userId) return;
+  const accessToken = await _stravaAccessToken();
+  if (!accessToken) { alert("Please log in first."); return; }
 
   try {
-    const { error } = await sb.from("strava_tokens").delete().eq("user_id", userId);
+    const { data, error } = await sb.functions.invoke("strava-disconnect", {
+      headers: { Authorization: `Bearer ${accessToken}` },
+      body: {},
+    });
     if (error) throw error;
+    if (!data || !data.ok) throw new Error((data && data.error) || "disconnect_failed");
+
+    StravaData.clearLocal();
     if (typeof trackEvent === "function") trackEvent("strava_disconnected", {});
-    _showStravaToast("Strava disconnected");
+    if (data.revoked) {
+      _showStravaToast("Strava disconnected and imported activities removed");
+    } else {
+      alert("Your Strava data was removed from IronZ, but Strava did not confirm the disconnect. To finish, remove IronZ under Settings > My Apps on strava.com.");
+    }
+    if (typeof renderCalendar === "function") renderCalendar();
+    if (typeof renderWorkoutHistory === "function") renderWorkoutHistory();
+    if (typeof renderStats === "function") renderStats();
     renderStravaStatus();
   } catch (e) {
     console.error("[Strava] disconnect error:", e);
     if (typeof reportCaughtError === "function") reportCaughtError(e, { context: "strava", action: "disconnect" });
-    alert("Disconnect failed: " + (e.message || e));
+    alert("Disconnect failed, so Strava is still connected. Please try again.");
   }
 }
 
@@ -1880,6 +1866,7 @@ if (typeof window !== "undefined") {
   window.handleStravaReturn = handleStravaReturn;
   window.connectStrava = connectStrava;
   window.syncStravaNow = syncStravaNow;
+  window.autoSyncStrava = autoSyncStrava;
   window.disconnectStrava = disconnectStrava;
   window.renderStravaStatus = renderStravaStatus;
   // Push-to-Strava
