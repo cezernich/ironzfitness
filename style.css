@@ -2529,13 +2529,6 @@ button:active {
   color: var(--color-accent);
 }
 
-.week-overview-left {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  position: relative;
-  flex-shrink: 0;
-}
 .cal-add-header-btn {
   background: var(--color-accent);
   border: none;
@@ -6137,68 +6130,132 @@ input.completion-ex-name:focus {
   background: rgba(34, 197, 94, 0.07);
 }
 
-/* ── Weekly overview bar ── */
-.week-overview-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 6px 10px;
-  margin: 8px 8px 0;
-  background: rgba(255,255,255,0.03);
-  border: 1px solid var(--color-border);
-  border-radius: 8px;
-  font-size: 0.75rem;
-}
-.week-overview-label {
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  font-size: 0.68rem;
-  color: var(--color-text-muted);
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-/* Keep all stats on a single row; overflow scrolls horizontally
-   instead of the time string wrapping across 3 lines. */
-.week-overview-right {
+/* ── Training overview: home button and sheet (js/training-overview.js) ── */
+.to-btn {
   display: flex;
   align-items: center;
   gap: 12px;
-  flex-wrap: nowrap;
-  overflow-x: auto;
-  min-width: 0;
-  scrollbar-width: none;
-  -webkit-overflow-scrolling: touch;
-}
-.week-overview-right::-webkit-scrollbar { display: none; }
-/* On phones the split time fills the row, so the sport counts go on a second line. */
-@media (max-width: 480px) {
-  .week-overview-bar { gap: 10px; }
-  .week-overview-right { flex-wrap: wrap; justify-content: flex-end; row-gap: 4px; }
-}
-.week-overview-time {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-weight: 600;
+  width: calc(100% - 16px);
+  min-height: 58px;
+  margin: 10px 8px 0;
+  padding: 8px 14px;
+  background: var(--color-surface-2);
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
   color: var(--color-text);
-  white-space: nowrap;
-  flex-shrink: 0;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
 }
-.week-overview-time .icon {
-  width: 13px; height: 13px;
-  color: var(--color-accent);
+.to-btn .icon { width: 20px; height: 20px; flex: none; }
+.to-btn-text { flex: 1; min-width: 0; line-height: 1.35; }
+.to-btn-text b { display: block; font-size: 0.92rem; font-weight: 700; }
+.to-btn-text small { font-size: 0.8rem; color: var(--to-muted, var(--color-text-muted)); }
+
+.to-overlay {
+  --to-muted: #5b626e;
+  --to-swim: var(--color-cyan); --to-bike: var(--color-teal); --to-run: #b45309; --to-strength: var(--color-violet);
+  --to-brick: #be185d; --to-other: #6b7280;
+  --to-tab: var(--color-surface-2); --to-bar: #858b97; --to-light: #c5c6ca; --to-band: rgba(0, 0, 0, 0.045); --to-line: rgba(0, 0, 0, 0.55); --to-done: var(--color-success);
+  position: fixed;
+  inset: 0;
+  z-index: 9998;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.5);
 }
-.week-overview-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  font-weight: 600;
-  opacity: 0.85;
-  white-space: nowrap;
-  flex-shrink: 0;
+:root[data-theme="blackout"] .to-overlay, :root[data-theme="iron"] .to-overlay, :root[data-theme="midnight"] .to-overlay {
+  --to-muted: #a3aab8;
+  --to-swim: #60a5fa; --to-bike: #2dd4bf; --to-run: #fb923c; --to-strength: #c084fc; --to-brick: #f472b6; --to-other: #9ca3af;
+  --to-tab: #3a4152; --to-bar: #7c8496; --to-light: #474e5e; --to-band: rgba(255, 255, 255, 0.05); --to-line: rgba(255, 255, 255, 0.6); --to-done: #22c55e;
 }
-.week-overview-pill .icon { width: 12px; height: 12px; }
+.to-sheet {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 720px;
+  max-height: calc(100dvh - 28px - env(safe-area-inset-top, 0px));
+  background: var(--color-surface);
+  color: var(--color-text);
+  border-radius: 20px 20px 0 0;
+  line-height: 1.4;
+}
+@media (max-width: 767px) { .to-sheet { height: calc(100dvh - 28px - env(safe-area-inset-top, 0px)); } }
+@media (min-width: 768px) {
+  .to-overlay { align-items: center; padding: 24px; }
+  .to-sheet { border-radius: 20px; max-height: calc(100dvh - 48px); }
+}
+.to-sheet button { font: inherit; color: inherit; cursor: pointer; }
+.to-sheet button:focus-visible, .to-btn:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+.to-head { display: flex; align-items: center; gap: 8px; padding: 14px 10px 8px 18px; }
+.to-tabs { flex: 1; display: flex; padding: 3px; border-radius: 12px; background: var(--to-band); border: 1px solid var(--color-border); }
+.to-tabs button { flex: 1; min-height: 44px; border: 0; border-radius: 10px; background: transparent; font-size: 0.88rem; font-weight: 650; }
+.to-tabs button[aria-selected="true"] { background: var(--to-tab); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14); }
+.to-icon-btn { width: 44px; height: 44px; flex: none; display: grid; place-items: center; border: 0; background: transparent; }
+.to-icon-btn:disabled { opacity: 0.25; cursor: default; }
+.to-icon-btn svg { width: 19px; height: 19px; }
+.to-body { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 8px 18px calc(24px + env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: column; gap: 16px; }
+.to-muted { color: var(--to-muted); font-size: 0.86rem; }
+.to-big { font-size: 2.2rem; font-weight: 800; letter-spacing: -0.02em; line-height: 1.15; }
+.to-big small { font-size: 0.92rem; font-weight: 500; letter-spacing: 0; color: var(--to-muted); }
+.to-track { height: 10px; border-radius: 5px; background: var(--to-light); overflow: hidden; }
+.to-track > i { display: block; height: 100%; background: var(--color-accent); }
+.to-track--thin { height: 6px; border-radius: 3px; margin: 6px 0; }
+.to-split { display: flex; gap: 2px; height: 12px; border-radius: 6px; overflow: hidden; }
+.to-between { display: flex; justify-content: space-between; gap: 12px; }
+.to-card { background: var(--color-surface-2); border: 1px solid var(--color-border); border-radius: 14px; padding: 4px 16px; }
+.to-row { display: flex; align-items: center; gap: 14px; padding: 12px 0; font-size: 0.92rem; }
+.to-row + .to-row { border-top: 1px solid var(--color-border); }
+.to-row .icon, .to-mini .icon { width: 20px; height: 20px; flex: none; }
+.to-row > div { flex: 1; min-width: 0; }
+.to-row b, .to-mini b { font-weight: 650; font-variant-numeric: tabular-nums; }
+.to-mini { display: flex; align-items: center; gap: 10px; padding: 4px 0; font-size: 0.88rem; }
+.to-mini .icon { width: 17px; height: 17px; }
+.to-ico { display: inline-flex; flex: none; }
+.to-mini .to-muted { flex: 1; white-space: nowrap; }
+.to-mini > b:first-of-type { min-width: 66px; }
+.to-title { font-size: 1.2rem; font-weight: 750; letter-spacing: -0.01em; overflow-wrap: anywhere; }
+.to-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.to-chips button { flex: auto; min-height: 44px; padding: 0 8px; border: 1px solid var(--color-border); border-radius: 10px; background: var(--color-surface-2); font-size: 0.76rem; font-weight: 650; }
+.to-chips button[aria-pressed="true"] { background: var(--color-accent); border-color: var(--color-accent); color: var(--color-accent-text); }
+/* Chart. Each phase is its own block: a line where it starts, its name on top, its start date below. */
+.to-chart { position: relative; padding-left: 26px; }
+.to-plot { position: relative; display: flex; }
+.to-grid { position: absolute; left: -26px; right: 0; border-top: 1px solid var(--color-border); pointer-events: none; }
+.to-grid span { position: absolute; left: 0; top: -16px; font-size: 0.68rem; color: var(--to-muted); }
+.to-phase { position: relative; display: flex; flex-direction: column; min-width: 0; }
+.to-phase--alt { background: var(--to-band); }
+.to-phase--line .to-bars { box-shadow: inset 1.5px 0 0 var(--to-line); }
+.to-phase-name { height: 20px; padding-left: 4px; font-size: 0.72rem; font-weight: 700; white-space: nowrap; }
+.to-phase-from { height: 18px; padding: 3px 0 0 4px; font-size: 0.68rem; font-weight: 650; white-space: nowrap; }
+.to-phase--end .to-phase-name, .to-phase--end .to-phase-from { display: flex; justify-content: flex-end; padding-left: 0; }
+.to-phase--clip .to-phase-name, .to-phase--clip .to-phase-from { overflow: hidden; text-overflow: ellipsis; }
+.to-bars { display: flex; height: 176px; }
+@media (min-width: 768px) { .to-bars { height: 220px; } }
+.to-bar { position: relative; flex: 1 1 0; min-width: 0; height: 100%; padding: 0 1px !important; border: 0; background: transparent; display: flex; flex-direction: column; justify-content: flex-end; align-items: stretch; border-radius: 4px 4px 0 0; }
+.to-bars--wide .to-bar { padding: 0 3px !important; }
+.to-bar[aria-pressed="true"] { background: var(--to-light); background: color-mix(in srgb, var(--color-text) 12%, transparent); }
+.to-bar-fill { flex: none; display: flex; flex-direction: column; justify-content: flex-end; gap: 1px; border-radius: 3px 3px 0 0; overflow: hidden; background: var(--to-bar); }
+.to-bar--light .to-bar-fill { background: var(--to-light); }
+.to-bar--past .to-bar-fill { background: transparent; border: 1px solid var(--to-bar); border-bottom: 0; }
+.to-bar[aria-pressed="true"] .to-bar-fill { background: transparent; border: 0; }
+.to-bar--past[aria-pressed="true"] .to-bar-fill { border: 1px solid var(--to-bar); border-bottom: 0; }
+.to-bar .to-flag { align-self: center; flex: none; height: 16px; color: var(--color-danger); }
+.to-bar .to-flag svg, .to-legend svg { width: 12px; height: 12px; fill: currentColor; }
+.to-now { position: absolute; top: 2px; left: 50%; transform: translateX(-50%); z-index: 1; }
+.to-bar--first .to-now { left: 0; transform: none; }
+.to-now, .to-hrs { align-self: center; flex: none; font-size: 0.66rem; font-weight: 700; line-height: 1.35; white-space: nowrap; }
+.to-months { display: flex; height: 16px; }
+.to-months span { flex: 1 1 0; min-width: 0; font-size: 0.68rem; color: var(--to-muted); white-space: nowrap; }
+.to-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 8px; padding-left: 26px; font-size: 0.75rem; color: var(--to-muted); }
+.to-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.to-legend i { width: 10px; height: 10px; border-radius: 2px; }
+.to-week { padding: 6px 14px 14px; display: flex; flex-direction: column; gap: 8px; }
+.to-week-nav { display: flex; align-items: center; margin: 0 -10px; text-align: center; }
+.to-week-nav > div { flex: 1; min-width: 0; }
+.to-note { border-top: 1px solid var(--color-border); padding-top: 10px; font-size: 0.84rem; }
+.to-cta { min-height: 46px; padding: 0 18px; border: 0; border-radius: 12px; background: var(--color-accent); color: var(--color-accent-text) !important; font-weight: 700 !important; }
 
 /* Discipline chips on the Restriction modal — one chip per sport,
    checkbox-based so users can block multiple disciplines at once. */
