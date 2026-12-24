@@ -1861,7 +1861,7 @@ async function renderStravaStatus() {
   } else {
     container.innerHTML = `
       <div class="strava-connect-prompt">
-        <p class="hint">Connect Strava to automatically import your runs, rides, and swims. We only read your activity data — we never post to your Strava account.</p>
+        <p class="hint">Connect Strava to automatically import your runs, rides, and swims. We only post a workout to Strava if you share it or turn on auto-share.</p>
         <button class="btn-strava" onclick="connectStrava()">Connect with Strava</button>
       </div>`;
   }
