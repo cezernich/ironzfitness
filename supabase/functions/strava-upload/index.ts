@@ -198,29 +198,6 @@ serve(async (req: Request) => {
     return jsonResponse({ ok: false, reason: "no_strava_id", detail: stravaData }, 502);
   }
 
-  // Mirror the new activity into strava_activities so it shows up in the
-  // user's synced history immediately (without waiting for the next sync).
-  // Round-trip prevention is handled client-side via the local workout's
-  // stravaUploadId field.
-  try {
-    await admin.from("strava_activities").upsert({
-      id: stravaId,
-      user_id: userId,
-      name: stravaData.name || name,
-      type: stravaData.type || type,
-      distance: stravaData.distance ?? null,
-      moving_time: stravaData.moving_time ?? elapsed_time,
-      elapsed_time: stravaData.elapsed_time ?? elapsed_time,
-      start_date: stravaData.start_date || null,
-      start_date_local: stravaData.start_date_local || start_date_local,
-      raw: stravaData,
-      synced_at: new Date().toISOString(),
-    }, { onConflict: "id" });
-  } catch (e: any) {
-    // Non-fatal: the activity is on Strava even if our mirror failed.
-    console.warn("[strava-upload] mirror upsert failed:", e.message);
-  }
-
   return jsonResponse({
     ok: true,
     strava_id: stravaId,

@@ -1029,6 +1029,7 @@ function init() {
   // Check for Strava OAuth return (new server-side flow) or legacy callback
   if (typeof handleStravaReturn === "function") handleStravaReturn();
   if (typeof handleStravaCallback === "function") handleStravaCallback();
+  if (typeof autoSyncStrava === "function") autoSyncStrava();
 
   // API key UI removed — AI calls route through server-side proxy
 
@@ -1624,6 +1625,7 @@ function clearAllData() {
    "subscription", "recentScans", "stravaAuth", "stravaLastSync",
    "stravaOauthState", "savedMealPlans", "activeChallenges",
    "completedChallenges", "workoutEffortFeedback", "calibrationSignals"];
+  StravaData.hideAllLocal();
   DB.deleteData(lists, others).then(ok => { if (!ok) showClearMsg("Deleted on this device, but your account could not be reached. Try again when you are online.", true); });
   if (typeof initGymStrengthToggle === "function") initGymStrengthToggle();
   loadProfileIntoForm();

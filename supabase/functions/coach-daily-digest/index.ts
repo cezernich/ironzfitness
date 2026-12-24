@@ -151,7 +151,8 @@ serve(async (req: Request) => {
     .from("workouts")
     .select("user_id, date, type, name")
     .in("user_id", allClientIds)
-    .eq("date", yesterdayStr);
+    .eq("date", yesterdayStr)
+    .or("source.is.null,source.neq.strava"); // Strava data is for its owner only
 
   const workoutsByUser: Record<string, WorkoutRow[]> = {};
   for (const w of (workouts || []) as WorkoutRow[]) {

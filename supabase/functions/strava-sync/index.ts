@@ -1,9 +1,8 @@
 // supabase/functions/strava-sync/index.ts
 //
 // Pulls recent activities from the Strava API for the authenticated user.
-// Refreshes the access token if it's expired or about to expire. Upserts
-// activities into strava_activities. Returns the synced rows so the
-// client can mirror them into local state / calendar rendering.
+// Refreshes the access token if it's expired or about to expire. Returns
+// the activities to that user's client and stores none of them.
 //
 // Deploy: supabase functions deploy strava-sync --no-verify-jwt
 //
@@ -130,7 +129,7 @@ serve(async (req: Request) => {
   }
 
   // Fetch activities from Strava
-  const stravaUrl = `https://www.strava.com/api/v3/athlete/activities?after=${since}&per_page=50`;
+  const stravaUrl = `https://www.strava.com/api/v3/athlete/activities?after=${since}&per_page=200`;
   let activities: any[] = [];
   try {
     const resp = await fetch(stravaUrl, {
@@ -149,10 +148,17 @@ serve(async (req: Request) => {
     return jsonResponse({ error: "strava_bad_response" }, 502);
   }
 
-  // Upsert activities
-  const rows = activities.map((a: any) => ({
+  // Update last_sync_at
+  await admin
+    .from("strava_tokens")
+    .update({ last_sync_at: new Date().toISOString() })
+    .eq("user_id", userId);
+
+  // Return only the fields the app shows. Activities are not stored on the
+  // server: Strava caps caching at 7 days and bars showing them to others, so
+  // the client keeps a short-lived copy (js/strava-data.js).
+  const trimmed = activities.map((a: any) => ({
     id: a.id,
-    user_id: userId,
     name: a.name || null,
     type: a.type || a.sport_type || null,
     distance: a.distance ?? null,
@@ -161,44 +167,9 @@ serve(async (req: Request) => {
     start_date: a.start_date || null,
     start_date_local: a.start_date_local || null,
     average_heartrate: a.average_heartrate ?? null,
-    max_heartrate: a.max_heartrate ?? null,
     suffer_score: a.suffer_score ?? null,
-    total_elevation_gain: a.total_elevation_gain ?? null,
     map_summary_polyline: a.map?.summary_polyline || null,
-    raw: a,
-    synced_at: new Date().toISOString(),
   }));
 
-  if (rows.length > 0) {
-    const { error: upsertErr } = await admin
-      .from("strava_activities")
-      .upsert(rows, { onConflict: "id" });
-    if (upsertErr) {
-      return jsonResponse({ error: "upsert_failed", detail: upsertErr.message }, 500);
-    }
-  }
-
-  // Update last_sync_at
-  await admin
-    .from("strava_tokens")
-    .update({ last_sync_at: new Date().toISOString() })
-    .eq("user_id", userId);
-
-  // Return the synced rows so the client can mirror them into local state.
-  // We return a trimmed version (no raw) to keep the payload small.
-  const trimmed = rows.map((r) => ({
-    id: r.id,
-    name: r.name,
-    type: r.type,
-    distance: r.distance,
-    moving_time: r.moving_time,
-    elapsed_time: r.elapsed_time,
-    start_date: r.start_date,
-    start_date_local: r.start_date_local,
-    average_heartrate: r.average_heartrate,
-    suffer_score: r.suffer_score,
-    map_summary_polyline: r.map_summary_polyline,
-  }));
-
-  return jsonResponse({ synced: rows.length, activities: trimmed });
+  return jsonResponse({ synced: trimmed.length, activities: trimmed });
 });
