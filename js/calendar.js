@@ -275,7 +275,7 @@ function nextMonth() { calNext(); }
 function renderWeekOverview() {
   const el = document.getElementById("week-overview-bar");
   if (!el) return;
-  try { el.innerHTML = window.TrainingOverview ? window.TrainingOverview.buttonHtml() : ""; }
+  try { el.innerHTML = window.TrainingOverview ? window.TrainingOverview.buttonHtml() : ""; if (window.TrainingOverview) window.TrainingOverview.refresh(); }
   catch (e) { console.error("[calendar] training overview button failed", e); el.innerHTML = ""; }
 }
 
@@ -760,20 +760,72 @@ function withCalendarBatch(fn) {
   try { return fn(); } finally { _calBatch = null; }
 }
 function _calRead(key, fallback) {
-  if (_calBatch && key in _calBatch) return _calBatch[key];
   let v = null;
-  try { v = JSON.parse(localStorage.getItem(key)); } catch {}
-  if (v == null) v = fallback;
-  if (_calBatch) _calBatch[key] = v;
-  return v;
+  if (_calBatch && key in _calBatch) v = _calBatch[key];
+  else {
+    try { v = JSON.parse(localStorage.getItem(key)); } catch {}
+    if (_calBatch) _calBatch[key] = v;
+  }
+  return v == null ? fallback : v;
+}
+
+// A past workout that was never done and whose race has been removed. It isn't training any more, so
+// nothing shows or counts it. Completed and logged ones always stay. `key` is the list it is saved in.
+function _isAbandonedSession(e, key) {
+  if (!e || !e.raceId || !(e.date < getTodayString())) return false;
+  const events = _calRead("events", null);
+  if (!Array.isArray(events) || events.some(r => r && String(r.id) === String(e.raceId))) return false;
+  const id = key === "trainingPlan" ? `session-plan-${e.date}-${e.raceId}` : `session-sw-${e.id}`;
+  return !_calRead("completedSessions", {})[id] && !_calRead("workouts", []).some(w => w && w.completedSessionId === id);
+}
+
+// ── How long a planned workout is ──
+// The workout card, the day total and the training overview all use these, so they can't disagree.
+// Minutes in one edited step. Null when it is a distance ("400 m"), which has no fixed time.
+function _intervalMin(v) {
+  const m = String(v == null ? "" : v).trim().match(/^(\d+(?:\.\d+)?)\s*(hours?|hrs?|h|minutes?|mins?|seconds?|secs?|s)?$/i);
+  if (!m) return null;
+  const u = (m[2] || "min").toLowerCase();
+  return Number(m[1]) * (u[0] === "h" ? 60 : u[0] === "s" ? 1 / 60 : 1);
+}
+// Total for a list of steps, or null if any of them isn't a time.
+function _stepsTotalMin(steps) {
+  let sum = 0;
+  for (const st of steps || []) {
+    const reps = Number(st.reps) || 1, work = _intervalMin(st.duration), gap = st.restDuration != null && st.restDuration !== "" ? st.restDuration : st.rest;
+    const rest = reps > 1 && gap ? _intervalMin(gap) : 0;
+    if (work == null || rest == null) return null;
+    sum += (work * reps + rest * (reps - 1)) * (st.repeatGroup ? Number(st.groupSets) || 1 : 1);
+  }
+  return sum;
+}
+// The workout itself: the one attached to the session if there is one, otherwise the standard one for its load.
+function _baseWorkout(e, load, dateStr, isPlan) {
+  const lib = isPlan && e.libraryWorkout && e.discipline !== "strength" ? _librarySessionSteps(e.libraryWorkout) : null;
+  if (lib) return lib;
+  const find = l => typeof getSessionTemplate === "function" ? getSessionTemplate(e.discipline, l, e.weekNumber, dateStr) : null;
+  return (load === e.load && e.templateWorkout) || find(load) || (isPlan && find(e.load))
+    || (SESSION_DESCRIPTIONS[e.discipline] || {})[load] || (isPlan && (SESSION_DESCRIPTIONS[e.discipline] || {})[e.load]) || null;
+}
+// Its minutes before any day restriction. The time saved with a plan session wins over a standard workout's,
+// and changing the steps moves it by exactly what was added or taken out.
+function _ownMinutes(e, load, dateStr, isPlan) {
+  const base = _baseWorkout(e, load, dateStr, isPlan);
+  let min = base && base._fromLibrary ? base.duration : (isPlan && _parseDurMin(e.duration)) || (base && _parseDurMin(base.duration)) || 0;
+  const edits = e.aiSession && Array.isArray(e.aiSession.intervals) && e.aiSession.intervals.length ? _stepsTotalMin(e.aiSession.intervals) : null;
+  if (edits != null) {
+    const from = load === e.load ? base : _baseWorkout(e, e.load, dateStr, isPlan), was = from && from.steps ? _stepsTotalMin(from.steps) : null;
+    min = min && was != null ? min + edits - was : min || edits;
+  }
+  return Math.max(0, Math.round(min));
 }
 
 function getDataForDate(dateStr) {
   const plan      = _calRead("trainingPlan", []);
-  let planEntry = plan.find(e => e.date === dateStr) || null;
+  let planEntry = plan.find(e => e.date === dateStr && !_isAbandonedSession(e, "trainingPlan")) || null;
 
   let scheduledWorkouts = [];
-  try { scheduledWorkouts = _calRead("workoutSchedule", []).filter(w => w.date === dateStr && !/^rest$/i.test((w.sessionName || "").trim())); } catch {}
+  try { scheduledWorkouts = _calRead("workoutSchedule", []).filter(w => w.date === dateStr && !/^rest$/i.test((w.sessionName || "").trim()) && !_isAbandonedSession(w, "workoutSchedule")); } catch {}
 
   // Legacy `trainingPlan` (from saveRace / _regeneratePlanForRace) and new
   // `workoutSchedule` (from onboarding-v2) can both hold sessions for the
@@ -3811,7 +3863,11 @@ function _estimateRunKm(effortKey, durationMin) {
 function getDayTotals(dateStr, plannedOnly) {
   const data = getDataForDate(dateStr);
   const restriction = data.restriction;
-  const sessionRemoved = restriction && restriction.action === "remove";
+  // Same rules as the day's cards: a list of sports takes out only those, otherwise the whole day goes.
+  const sessionRemoved = restriction && restriction.action === "remove" && !Array.isArray(restriction.disciplines);
+  const _shows = e => !_calV2IsRestEntry(e) && !_calV2IsSessionDisciplineRestricted(e, restriction);
+  if (data.planEntry && !_shows(data.planEntry)) data.planEntry = null;
+  data.scheduledWorkouts = data.scheduledWorkouts.filter(_shows);
   let totalMin = 0, totalKm = 0, strengthMin = 0; // strengthMin is the part of totalMin spent lifting
   const _isLift = w => /^(strength|weightlifting|bodyweight|hyroxStrength)$/.test(String(w.discipline || w.type || ""));
   const items = [];     // { id, kind, entry, min }
@@ -3837,24 +3893,8 @@ function getDayTotals(dateStr, plannedOnly) {
     if (actual > 0) {
       totalMin += actual;
     } else {
-      // BUGFIX: card badge reads getRestrictedDuration(session.duration, ...)
-      // where session is the looked-up template. Day total used to read
-      // p.duration directly — a brick template with session.duration:120
-      // and p.duration:117 (sessionLen × 1.3) split the badge from the
-      // total. Use the template's duration as the basis when it's set so
-      // the two stay in sync.
-      const effectLoad    = getEffectiveLoad(p.load, restriction);
-      const rawSession    = (effectLoad === p.load && p.templateWorkout) || (typeof getSessionTemplate === "function"
-                              ? (getSessionTemplate(p.discipline, effectLoad, p.weekNumber, dateStr)
-                                 || getSessionTemplate(p.discipline, p.load, p.weekNumber, dateStr))
-                              : null)
-                         || (SESSION_DESCRIPTIONS[p.discipline] || {})[effectLoad]
-                         || (SESSION_DESCRIPTIONS[p.discipline] || {})[p.load];
-      const baseDur       = (p.templateWorkout && p.duration) || (rawSession && rawSession.duration) || p.duration;
-      const targetDur     = getRestrictedDuration(baseDur, p.load, restriction);
-      const scaledSession = rawSession ? scaleSessionDuration(rawSession, targetDur) : rawSession;
-      if (scaledSession?.duration) totalMin += _parseDurMin(scaledSession.duration);
-      else if (targetDur)          totalMin += _parseDurMin(targetDur);
+      const own = _ownMinutes(p, getEffectiveLoad(p.load, restriction), dateStr, true);
+      totalMin += p.libraryWorkout && !p.aiSession ? own : getRestrictedDuration(own, p.load, restriction) || 0;
     }
   }
 
@@ -3867,19 +3907,10 @@ function getDayTotals(dateStr, plannedOnly) {
     const actual = _actualMin(`session-sw-${w.id}`);
     if (actual > 0) { totalMin += actual; return; }
 
-    // For sessions backed by a discipline+load template, the card badge
-    // reads the TEMPLATE's duration (e.g. brick.moderate → 120 min). The
-    // schedule entry's `w.duration` is a separate heuristic stamped at
-    // onboarding (sessionLen × 1.3 for brick, etc.) — using it here meant
-    // the day total disagreed with the badge by however much the
-    // heuristic missed. Mirror the planEntry path (above) and prefer the
-    // template's duration when one exists so badge + day total reconcile.
+    // The same length the card shows.
     if (w.discipline && w.load) {
-      const session = w.templateWorkout || (typeof getSessionTemplate === "function"
-                        ? getSessionTemplate(w.discipline, w.load, w.weekNumber, w.date)
-                        : null)
-                    || (SESSION_DESCRIPTIONS[w.discipline] || {})[w.load];
-      if (session?.duration) { totalMin += _parseDurMin(session.duration); return; }
+      const own = _ownMinutes(w, getEffectiveLoad(w.load, restriction), dateStr);
+      if (own > 0) { totalMin += getRestrictedDuration(own, w.load, restriction); return; }
     }
 
     // Strength sessions: the card badge prefers the computed estimate
@@ -4479,8 +4510,9 @@ function _renderDayDetailInner(dateStr, content, preloadedData) {
       const color       = DISCIPLINE_COLORS[p.discipline] || "var(--color-accent)";
       const cardId      = `session-plan-${dateStr}-${p.raceId}`;
       const effectLoad     = getEffectiveLoad(p.load, data.restriction);
-      const targetDuration = getRestrictedDuration(p.duration, p.load, data.restriction);
-      const isReduced      = effectLoad !== p.load || targetDuration !== p.duration;
+      const _planMin       = _ownMinutes(p, effectLoad, dateStr, true);
+      const targetDuration = getRestrictedDuration(_planMin, p.load, data.restriction);
+      const isReduced      = effectLoad !== p.load || targetDuration !== _planMin;
       // Use edited overrides if present on the plan entry, otherwise fall back to SESSION_DESCRIPTIONS
       let rawSession;
       if (p.aiSession) {
@@ -4501,23 +4533,9 @@ function _renderDayDetailInner(dateStr, content, preloadedData) {
           duration: targetDuration || p.duration || _totalMin,
           steps: _steps,
         };
-      } else if (p.libraryWorkout && p.libraryWorkout.main_set
-                 && p.discipline !== "strength"
-                 && _librarySessionSteps(p.libraryWorkout)) {
-        // The plan pulled a parameterized workout from the library but the
-        // renderer was still reading SESSION_DESCRIPTIONS / SESSION_VARIANTS,
-        // so a title like "Long Run with Race-Pace Finish" rendered with the
-        // generic "Z2 throughout" main set and the race-pace block silently
-        // disappeared. Build the session steps from the library's actual
-        // main_set (+warmup/cooldown) when one is attached.
-        rawSession = _librarySessionSteps(p.libraryWorkout);
       } else {
-        rawSession = (effectLoad === p.load && p.templateWorkout) || (typeof getSessionTemplate === "function"
-                       ? (getSessionTemplate(p.discipline, effectLoad, p.weekNumber, dateStr)
-                          || getSessionTemplate(p.discipline, p.load, p.weekNumber, dateStr))
-                       : null)
-                  || (SESSION_DESCRIPTIONS[p.discipline] || {})[effectLoad]
-                  || (SESSION_DESCRIPTIONS[p.discipline] || {})[p.load];
+        // The workout attached to this session, so its card shows the real steps. See _baseWorkout.
+        rawSession = _baseWorkout(p, effectLoad, dateStr, true);
       }
       // Library sessions are already parameterized (warmup / main_set /
       // cooldown with concrete durations and sub-minute intervals for
@@ -4676,11 +4694,7 @@ function _renderDayDetailInner(dateStr, content, preloadedData) {
                        ? getSessionTemplate(w.discipline, effectLoad, w.weekNumber, dateStr)
                        : null)
                   || (SESSION_DESCRIPTIONS[w.discipline] || {})[effectLoad];
-        // If the user edited this session in the workout editor, the saved
-        // aiSession.intervals are the source of truth for *zone* and *label*
-        // — but we still keep the template's duration so the badge stays at
-        // the planner's intended target instead of dropping to whatever the
-        // edited steps happen to sum to.
+        // Once edited, the saved steps are the source of truth, and the time follows them (see _ownMinutes).
         let session;
         if (w.aiSession && Array.isArray(w.aiSession.intervals) && w.aiSession.intervals.length) {
           const _ivs = w.aiSession.intervals;
@@ -4714,11 +4728,9 @@ function _renderDayDetailInner(dateStr, content, preloadedData) {
             }
             return step;
           });
-          const _totalMin = _steps.reduce((s, st) => s + (st.duration * (st.reps || 1)) + ((st.rest || 0) * Math.max(0, (st.reps || 1) - 1)), 0);
-          const _tplDur = _tpl && typeof _tpl.duration === "number" ? _tpl.duration : null;
           session = {
             name: w.aiSession.title || w.sessionName || "",
-            duration: _tplDur != null ? _tplDur : _totalMin,
+            duration: _ownMinutes(w, effectLoad, dateStr),
             steps: _steps,
             _fromEdit: true,
           };

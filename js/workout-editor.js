@@ -133,8 +133,8 @@ function openEditPlanSession(dateStr, raceId, discipline, load) {
 
   // If the entry doesn't have edited overrides yet, derive from SESSION_DESCRIPTIONS
   if (!entry.aiSession && !entry.exercises) {
-    const session = (typeof getSessionTemplate === "function")
-      ? getSessionTemplate(discipline, load, entry.weekNumber)
+    const session = (typeof _baseWorkout === "function")
+      ? _baseWorkout(entry, load, dateStr, true) // start from this session's own workout
       : ((typeof SESSION_DESCRIPTIONS !== 'undefined' && SESSION_DESCRIPTIONS[discipline])
           ? SESSION_DESCRIPTIONS[discipline][load] : null);
     if (session && session.steps) {

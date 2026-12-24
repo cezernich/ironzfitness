@@ -32,7 +32,7 @@ function setup({ events, fail = false, raceEvents = [] } = {}) {
   t.Y.makeMain('B'); assert.strictEqual(JSON.stringify(t.store), before); assert.strictEqual(t.said.length, 1); }
 // Switch the main race: exactly one stays main, and the triathlon answers move with it.
 { const t = setup(); t.Y.makeMain('B'); assert.deepStrictEqual([t.race('A').priority, t.race('B').priority], ['B', 'A']);
-  assert.deepStrictEqual([t.race('B').planEngine, t.race('B').triInputs.x, t.race('A').planEngine, t.race('A').triInputs], ['steady', 1, undefined, undefined]); assert.strictEqual(t.built[0].id, 'B'); assert.strictEqual(t.ids(), 'done,mine,missed,new');
+  assert.deepStrictEqual([t.race('B').planEngine, t.race('B').triInputs.x, t.race('A').planEngine, t.race('A').triInputs], ['steady', 1, undefined, undefined]); assert.strictEqual(t.built[0].id, 'B'); assert.strictEqual(t.ids(), 'done,mine,new', 'a new main plan clears what was missed on the old one');
   const n = setup(), before = JSON.stringify(n.store); n.w.yes = false; n.Y.makeMain('B'); n.Y.remove('A'); assert.strictEqual(JSON.stringify(n.store), before, 'Cancel changes nothing'); }
 // Delete the main race: never builds a plan nobody asked for. The tune-up race waits for a choice.
 { const t = setup(); t.Y.remove('A'); assert.deepStrictEqual([t.get('events').length, t.race('B').priority, t.built.length, t.ids()], [1, 'B', 0, 'done,mine']); assert(/don't have a main race/.test(t.Y.cards())); }
