@@ -32,12 +32,12 @@
   }
   // Share of a workout spent above easy (zone 3 and up). Null when its steps carry no zones.
   function hardShare(e) {
-    const t = e.templateWorkout || (e.discipline && e.load && root.getSessionTemplate ? root.getSessionTemplate(e.discipline, e.load, e.weekNumber, e.date) : null);
+    const edited = e.aiSession && e.aiSession.intervals, t = edited && edited.length ? { steps: edited } : root._baseWorkout(e, e.load, e.date, !!e.libraryWorkout), mins = v => root._intervalMin(v) || 0;
     let all = 0, hard = 0;
     for (const s of (t && t.steps) || []) {
-      const zone = parseInt(String(s.zone == null ? '' : s.zone).replace(/\D*/, ''), 10), reps = s.reps || 1, work = (parseFloat(s.duration) || 0) * reps;
+      const z = s.zone != null ? s.zone : s.effort, zone = parseInt(String(z == null ? '' : z).replace(/\D*/, ''), 10), reps = s.reps || 1, work = mins(s.duration) * reps;
       if (!zone) return null;
-      all += work + (parseFloat(s.rest) || 0) * (reps - 1); if (zone >= 3) hard += work;
+      all += work + mins(s.restDuration || s.rest) * (reps - 1); if (zone >= 3) hard += work;
     }
     return all > 0 ? hard / all : null;
   }
@@ -65,7 +65,7 @@
   }
 
   // ---- Which weeks to show ----
-  const list = k => { const v = root._calRead(k, []); return Array.isArray(v) ? v : []; };
+  const list = k => { const v = root._calRead(k, []); return Array.isArray(v) ? v.filter(e => (k !== 'workoutSchedule' && k !== 'trainingPlan') || !root._isAbandonedSession(e, k)) : []; };
   // The race being trained for: the next main race that has phased sessions, or any race that does.
   function planRace(now) {
     const entries = list('workoutSchedule').concat(list('trainingPlan')).filter(e => e && e.phase && isDate(e.date));
@@ -265,11 +265,22 @@
     document.body.appendChild(el); document.body.style.overflow = 'hidden';
     draw(); el.querySelector('[role="tab"]').focus({ preventScroll: true });
   }
+  // The calendar calls this whenever it redraws, so an open sheet follows every change.
+  function refresh() {
+    if (!el) return;
+    const start = S.weeks[st.sel].start, zoomed = st.zoom >= 0, body = el.querySelector('.to-body'), y = body.scrollTop, at = document.activeElement;
+    const focus = body.contains(at) && at.dataset.to ? `[data-to="${at.dataset.to}"]${at.dataset.i ? `[data-i="${at.dataset.i}"]` : ''}` : null;
+    S = season();
+    const same = S.weeks.findIndex(w => w.start === start); st.sel = same < 0 ? S.current : same;
+    st.zoom = zoomed ? S.phases.indexOf(phaseAt(S, st.sel)) : -1;
+    el.querySelector('[data-tab="season"]').textContent = S.race ? 'Full season' : 'All weeks';
+    draw(focus); body.scrollTop = y;
+  }
   function close() {
     if (!el) return;
     document.removeEventListener('keydown', onKey); el.remove(); el = null; document.body.style.overflow = '';
     if (opener && opener.isConnected) opener.focus({ preventScroll: true });
   }
 
-  root.TrainingOverview = { open, close, buttonHtml, season, phasesFor, phaseText, weekHtml, seasonHtml, hardShare };
+  root.TrainingOverview = { open, close, refresh, buttonHtml, season, phasesFor, phaseText, weekHtml, seasonHtml, hardShare };
 })(window);

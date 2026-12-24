@@ -8,10 +8,10 @@ const NOW = '2027-03-11', MON = '2027-03-08'; // a Thursday, and its Monday
 function setup(store) {
   let reads = 0;
   const cal = src('js/calendar.js'), fn = n => { const i = cal.indexOf(`function ${n}(`); return cal.slice(i, cal.indexOf('\n}\n', i) + 2); };
-  const w = { console, document: {}, SESSION_DESCRIPTIONS: {}, localStorage: { getItem: k => { reads++; return k in store ? JSON.stringify(store[k]) : null; } }, getEffectiveLoad: l => l, getRestrictedDuration: d => d, scaleSessionDuration: s => s,
+  const w = { console, getTodayString: () => NOW, document: {}, SESSION_DESCRIPTIONS: {}, localStorage: { getItem: k => { reads++; return k in store ? JSON.stringify(store[k]) : null; } }, getEffectiveLoad: l => l, getRestrictedDuration: d => d, scaleSessionDuration: s => s,
     _strengthDisplayDurationMin: () => null, _readWorkoutDurationMin: x => x.duration || 0, _estimateStrengthSessionMin: () => 40, _expandRepeatGroups: x => x };
   w.window = w; vm.createContext(w);
-  vm.runInContext('const ICONS = { bike: "<svg data-bike>" }; let _calBatch = null;' + ['withCalendarBatch', '_calRead', 'getDataForDate', 'loadCompletionMeta', 'isSessionComplete', '_getCompletionDuration', '_parseDurMin', 'getDayTotals'].map(fn).join('\n') + src('js/training-overview.js'), w);
+  vm.runInContext('const ICONS = { bike: "<svg data-bike>" }; let _calBatch = null;' + ['withCalendarBatch', '_calRead', 'getDataForDate', 'loadCompletionMeta', 'isSessionComplete', '_getCompletionDuration', '_parseDurMin', 'getDayTotals', '_isAbandonedSession', '_librarySessionSteps', '_intervalMin', '_stepsTotalMin', '_baseWorkout', '_ownMinutes', '_calV2IsRestEntry', '_calV2IsSessionDisciplineRestricted'].map(fn).join('\n') + src('js/training-overview.js'), w);
   return { T: w.TrainingOverview, reads: () => reads };
 }
 let id = 0;
@@ -44,6 +44,15 @@ const at = (week, day, ...a) => s(add(MON, week * 7 + day), ...a);
   for (const p of S.phases) assert(season.includes(`to-phase-name">${p.name}<`)); assert.strictEqual(season.split('to-phase--line').length - 1, 3, 'a line at every phase change');
   assert(season.includes('3h 20m <small>done of 5h')); assert(season.includes('Maintenance runs Feb 22 to Mar 7.'));
   const zoomed = T.seasonHtml(S, { tab: 'season', sel: 4, zoom: 2 }); assert.strictEqual(zoomed.split('data-to="week"').length - 1, 2); assert(zoomed.includes('data-i="4" aria-pressed="true"'));
+}
+// A race that was removed: its unfinished past workouts vanish on their own. Completed ones and workouts with no race stay.
+{
+  const old = at(0, 0, 'brick', 35, { raceId: 'GONE' }), kept = at(0, 1, 'run', 40, { raceId: 'GONE' }), own = at(0, 2, 'swim', 30);
+  const store = { events: [], workoutSchedule: [old, kept, own], completedSessions: { ['session-sw-' + kept.id]: {} }, trainingPlan: [{ date: MON, raceId: 'GONE', discipline: 'swim', load: 'easy', duration: 45 }] };
+  const now = () => setup(store).T.season(NOW).weeks[0]; let k = now();
+  assert.deepStrictEqual([k.planned, k.done, !!k.sports.brick], [70, 40, false]);
+  store.events = [{ id: 'GONE', name: 'Back', date: add(MON, 90) }]; assert.strictEqual(now().sports.brick.planned, 35, 'worked out fresh each time');
+  delete store.events; assert(now().sports.brick, 'races not loaded yet is not the same as removed');
 }
 // No plan: everything they added or logged shows, with no invented phases, and a way to build a plan.
 {

@@ -26,14 +26,9 @@ console.log('Saved fallback durations, detached prescriptions, library durations
 
 // The calendar must resolve a saved snapshot even if template defaults change.
 const calendar=fs.readFileSync(require.resolve('../js/calendar.js'),'utf8');
-const start=calendar.indexOf('      const effectLoad    =',calendar.indexOf('function getDayTotals('));
-const end=calendar.indexOf('      const targetDur',start);
-const resolveSource=calendar.slice(start,end);
-c.p={discipline:'swim',load:'moderate',duration:28,templateWorkout:{duration:45,steps:[{duration:45,zone:2,label:'saved'}]}};
-c.restriction=null;c.dateStr='2028-05-01';c.getEffectiveLoad=()=> 'moderate';
+const fn=n=>{const i=calendar.indexOf(`function ${n}(`);return calendar.slice(i,calendar.indexOf('\n}\n',i)+2);};
+vm.runInContext(['_librarySessionSteps','_parseDurMin','_intervalMin','_stepsTotalMin','_baseWorkout','_ownMinutes'].map(fn).join('\n'),c);
+const p={discipline:'swim',load:'moderate',duration:28,templateWorkout:{duration:45,steps:[{duration:45,zone:2,label:'saved'}]}};
 c.getSessionTemplate=()=>({duration:99,steps:[{duration:99,zone:4,label:'changed'}]});
-let resolved=vm.runInContext('(function(){'+resolveSource+'return {rawSession,baseDur};})()',c);
-assert.strictEqual(resolved.rawSession.steps[0].label,'saved');assert.strictEqual(resolved.baseDur,28);
-c.getEffectiveLoad=()=> 'easy';
-resolved=vm.runInContext('(function(){'+resolveSource+'return {rawSession,baseDur};})()',c);
-assert.strictEqual(resolved.rawSession.steps[0].label,'changed','restriction can resolve an easier template');
+assert.strictEqual(c._baseWorkout(p,'moderate','2028-05-01',true).steps[0].label,'saved');assert.strictEqual(c._ownMinutes(p,'moderate','2028-05-01',true),28);
+assert.strictEqual(c._baseWorkout(p,'easy','2028-05-01',true).steps[0].label,'changed','restriction can resolve an easier template');

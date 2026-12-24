@@ -141,7 +141,9 @@
           const r = Object.assign({}, e, { priority: 'B' }); delete r.planEngine; delete r.triInputs; delete r.supersedes; return r;
         }));
         write('raceEvents', []);
-        dropUpcoming(old.map(r => r.id).concat(id)); buildMain();
+        dropUpcoming(old.map(r => r.id).concat(id));
+        ['trainingPlan', 'workoutSchedule'].forEach(k => write(k, withoutUnfinished(read(k, []), k, x => x !== String(id))));
+        buildMain();
       });
       toast('Your plan is rebuilt for your new main race.');
     } catch (e) { root.alert(e.message); }
