@@ -439,8 +439,8 @@ async function generateQuickWorkout(btn) {
   const daysSince = getDaysSinceLastActivity();
   const today = getTodayString();
 
-  // Recent workout history (last 5)
-  const recentWorkouts = workouts
+  // Recent workout history (last 5). Strava imports may not be sent to AI.
+  const recentWorkouts = StravaData.withoutStrava(workouts)
     .filter(w => w.date <= today)
     .sort((a, b) => b.date.localeCompare(a.date))
     .slice(0, 5)
