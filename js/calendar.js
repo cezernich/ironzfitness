@@ -175,7 +175,7 @@ function renderCalendar() {
     if (zoomBtn) zoomBtn.classList.add("active");
     label.textContent = `${MONTH_NAMES[currentMonth]} ${currentYear}`;
     renderMonthView();
-    renderWeekOverview(); // clears the bar in month mode
+    renderWeekOverview();
   }
 
   // Show "This Week" / today button only when the current week isn't
@@ -269,110 +269,14 @@ function calNext() {
 function prevMonth() { calPrev(); }
 function nextMonth() { calNext(); }
 
-// ─── Weekly overview bar ──────────────────────────────────────────────────────
+// ─── Training overview button ──────────────────────────────────────────────────────
 
-// Weekly hours in triathlon and running plans never include lifting, so show the two apart.
-function _weekTimeText(totalMin, strengthMin) {
-  const text = min => { const t = Math.round(min), h = Math.floor(t / 60), m = t % 60; return !h ? `${m}m` : m ? `${h}h ${m}m` : `${h}h`; };
-  const lift = Math.round(strengthMin), other = Math.round(totalMin) - lift;
-  if (totalMin <= 0) return "";
-  if (lift <= 0) return `${text(totalMin)} est.`;
-  return other > 0 ? `${text(other)} training + ${text(lift)} strength` : `${text(lift)} strength`;
-}
-
+// The button that opens the training overview (js/training-overview.js). It never blocks the calendar.
 function renderWeekOverview() {
   const el = document.getElementById("week-overview-bar");
-  if (!el || calendarMode !== "week") { if (el) el.innerHTML = ""; return; }
-
-  const weekDates = getWeekDates(currentWeekStart).map(d => d.toISOString().slice(0, 10));
-  let totalMin = 0, totalKm = 0, strengthMin = 0;
-  const bySportKm = {};  // sport → total km for the week
-  const byType = {};     // type → session count
-
-  weekDates.forEach(dateStr => {
-    const t = getDayTotals(dateStr);
-    totalMin += t.totalMin;
-    strengthMin += t.strengthMin;
-    totalKm  += t.totalKm;
-    for (const [sport, km] of Object.entries(t.sportKm || {})) {
-      bySportKm[sport] = (bySportKm[sport] || 0) + km;
-    }
-    const data = getDataForDate(dateStr);
-    const sessionRemoved = data.restriction && data.restriction.action === "remove";
-    if (!sessionRemoved) {
-      const canonType = (t) => {
-        const s = String(t || "").toLowerCase();
-        if (s === "swimming") return "swim";
-        if (s === "cycling") return "bike";
-        if (s === "running") return "run";
-        // Run-variant session_type ids ("easy_recovery", "long_run",
-        // "tempo_threshold", "hills", "endurance", "track_workout",
-        // "speed_work", "fun_social") leak through from logged workouts
-        // and from aiSession payloads. They're all still runs — coalesce
-        // into one bucket so the week strip doesn't sprout a fallback
-        // pulse icon next to the real run icon.
-        if (/^(easy_recovery|long_run|tempo_threshold|speed_work|hills|endurance|track_workout|fun_social)$/.test(s)) return "run";
-        // Race plans emit discipline: "strength" for lifting days while
-        // workoutSchedule + logged entries use type: "weightlifting".
-        // Merge into one bucket so the week-summary strip shows a single
-        // weights pill (not a weights pill + a pulse fallback).
-        if (s === "strength" || s === "bodyweight") return "weightlifting";
-        return s || "general";
-      };
-      const addType = (type) => { const k = canonType(type); byType[k] = (byType[k] || 0) + 1; };
-      if (data.planEntry) addType(data.planEntry.discipline || "run");
-      data.scheduledWorkouts.forEach(w => addType(w.discipline || w.type));
-      data.loggedWorkouts.forEach(w => addType(w.type));
-    }
-  });
-
-  if (totalMin === 0 && totalKm === 0 && Object.keys(byType).length === 0) { el.innerHTML = ""; return; }
-
-  const unit = typeof getDistanceUnit === "function" ? getDistanceUnit() : "mi";
-
-  const timeStr = _weekTimeText(totalMin, strengthMin);
-
-  const SPORT_ICON_MAP = { run: ICONS.run, bike: ICONS.bike, swim: ICONS.swim };
-
-  const distItems = Object.entries(bySportKm).map(([sport, km]) => {
-    const icon = SPORT_ICON_MAP[sport] || ICONS.activity;
-    const ds = unit === "km" ? `${km.toFixed(1)} km` : `${(km / 1.60934).toFixed(1)} mi`;
-    return `<span class="week-overview-time">${icon} ${ds} est.</span>`;
-  });
-  if (distItems.length === 0 && totalKm > 0) {
-    const ds = unit === "km" ? `${totalKm.toFixed(1)} km` : `${(totalKm / 1.60934).toFixed(1)} mi`;
-    distItems.push(`<span class="week-overview-time">${ICONS.activity} ${ds} est.</span>`);
-  }
-
-  const TYPE_ICON_MAP = {
-    run: ICONS.run, running: ICONS.run,
-    swim: ICONS.swim, swimming: ICONS.swim,
-    bike: ICONS.bike, cycling: ICONS.bike,
-    weightlifting: ICONS.weights,
-    triathlon: ICONS.swim, brick: ICONS.zap,
-    general: ICONS.activity, hiit: ICONS.flame, bodyweight: ICONS.activity, yoga: ICONS.yoga,
-    stairstepper: ICONS.steps,
-    hyroxStrength: ICONS.weights,
-    wellness: ICONS.droplet, sauna: ICONS.droplet,
-  };
-
-  const pills = Object.entries(byType).map(([type, count]) => {
-    const icon  = TYPE_ICON_MAP[type] || ICONS.activity;
-    const color = DISCIPLINE_COLORS[type] || "var(--color-accent)";
-    return `<span class="week-overview-pill" style="color:${color}">${icon} ${count}</span>`;
-  }).join("");
-
-  el.innerHTML = `
-    <div class="week-overview-bar">
-      <div class="week-overview-left">
-        <span class="week-overview-label">This week</span>
-      </div>
-      <div class="week-overview-right">
-        ${timeStr ? `<span class="week-overview-time">${ICONS.clock} ${timeStr}</span>` : ""}
-        ${distItems.join("")}
-        ${pills}
-      </div>
-    </div>`;
+  if (!el) return;
+  try { el.innerHTML = window.TrainingOverview ? window.TrainingOverview.buttonHtml() : ""; }
+  catch (e) { console.error("[calendar] training overview button failed", e); el.innerHTML = ""; }
 }
 
 // ─── Week view ────────────────────────────────────────────────────────────────
@@ -847,12 +751,29 @@ function buildDayCell(dateStr, dayNum, todayStr) {
 
 // ─── Data aggregation ─────────────────────────────────────────────────────────
 
+// Reading a whole season asks for the same saved lists hundreds of times. Inside withCalendarBatch
+// each list is parsed once. Outside it, every read is fresh.
+let _calBatch = null;
+function withCalendarBatch(fn) {
+  if (_calBatch) return fn();
+  _calBatch = {};
+  try { return fn(); } finally { _calBatch = null; }
+}
+function _calRead(key, fallback) {
+  if (_calBatch && key in _calBatch) return _calBatch[key];
+  let v = null;
+  try { v = JSON.parse(localStorage.getItem(key)); } catch {}
+  if (v == null) v = fallback;
+  if (_calBatch) _calBatch[key] = v;
+  return v;
+}
+
 function getDataForDate(dateStr) {
-  const plan      = loadTrainingPlan();
+  const plan      = _calRead("trainingPlan", []);
   let planEntry = plan.find(e => e.date === dateStr) || null;
 
   let scheduledWorkouts = [];
-  try { scheduledWorkouts = (JSON.parse(localStorage.getItem("workoutSchedule")) || []).filter(w => w.date === dateStr && !/^rest$/i.test((w.sessionName || "").trim())); } catch {}
+  try { scheduledWorkouts = _calRead("workoutSchedule", []).filter(w => w.date === dateStr && !/^rest$/i.test((w.sessionName || "").trim())); } catch {}
 
   // Legacy `trainingPlan` (from saveRace / _regeneratePlanForRace) and new
   // `workoutSchedule` (from onboarding-v2) can both hold sessions for the
@@ -868,7 +789,7 @@ function getDataForDate(dateStr) {
   let loggedWorkouts = [];
   let _orphanCompletions = [];
   try {
-    const _allW = JSON.parse(localStorage.getItem("workouts")) || [];
+    const _allW = _calRead("workouts", []);
     loggedWorkouts = _allW.filter(w => w.date === dateStr && !w.isCompletion);
     // Orphan rescue: when a coach deletes / re-applies / propagates an
     // assignment, the matching schedule entry can disappear from
@@ -897,16 +818,16 @@ function getDataForDate(dateStr) {
   if (_orphanCompletions.length) loggedWorkouts = loggedWorkouts.concat(_orphanCompletions);
 
   let loggedMeals = [];
-  try { loggedMeals = (JSON.parse(localStorage.getItem("meals")) || []).filter(m => m.date === dateStr); } catch {}
+  try { loggedMeals = _calRead("meals", []).filter(m => m.date === dateStr); } catch {}
 
   let event = null;
-  try { event = (JSON.parse(localStorage.getItem("events")) || []).find(e => e.date === dateStr) || null; } catch {}
+  try { event = _calRead("events", []).find(e => e.date === dateStr) || null; } catch {}
 
   let restriction = null;
-  try { restriction = (JSON.parse(localStorage.getItem("dayRestrictions")) || {})[dateStr] || null; } catch {}
+  try { restriction = _calRead("dayRestrictions", {})[dateStr] || null; } catch {}
 
   let equipmentRestriction = null;
-  try { const _er = JSON.parse(localStorage.getItem("equipmentRestrictions")) || {}; equipmentRestriction = _er[dateStr] || _er["permanent"] || null; } catch {}
+  try { const _er = _calRead("equipmentRestrictions", {}); equipmentRestriction = _er[dateStr] || _er["permanent"] || null; } catch {}
 
   return { planEntry, scheduledWorkouts, loggedWorkouts, loggedMeals, event, restriction, equipmentRestriction };
 }
@@ -2389,7 +2310,7 @@ const DISCIPLINE_TO_WORKOUT_TYPE = {
 const _completionExerciseMap = {};
 
 function loadCompletionMeta() {
-  try { return JSON.parse(localStorage.getItem("completedSessions")) || {}; } catch { return {}; }
+  return _calRead("completedSessions", {});
 }
 
 
@@ -2801,7 +2722,7 @@ function _getCompletionDuration(sessionId) {
   try {
     const _m = loadCompletionMeta()[sessionId];
     if (_m?.workoutId) {
-      const _w = (JSON.parse(localStorage.getItem("workouts") || "[]")).find(w => w.id === _m.workoutId);
+      const _w = _calRead("workouts", []).find(w => w.id === _m.workoutId);
       if (_w?.duration) return _w.duration;
     }
   } catch {}
@@ -3886,12 +3807,15 @@ function _estimateRunKm(effortKey, durationMin) {
   } catch { return 0; }
 }
 
-function getDayTotals(dateStr) {
+// Also lists each session's minutes in `items`. With plannedOnly, finished sessions count at their planned length.
+function getDayTotals(dateStr, plannedOnly) {
   const data = getDataForDate(dateStr);
   const restriction = data.restriction;
   const sessionRemoved = restriction && restriction.action === "remove";
   let totalMin = 0, totalKm = 0, strengthMin = 0; // strengthMin is the part of totalMin spent lifting
   const _isLift = w => /^(strength|weightlifting|bodyweight|hyroxStrength)$/.test(String(w.discipline || w.type || ""));
+  const items = [];     // { id, kind, entry, min }
+  const _actualMin = id => plannedOnly ? 0 : _parseDurMin(String(_getCompletionDuration(id) || ""));
   const sportKm = {};   // { run, bike, swim } → km
   const _addKm = (sport, km) => {
     if (km <= 0) return;
@@ -3901,7 +3825,7 @@ function getDayTotals(dateStr) {
     if (key) sportKm[key] = (sportKm[key] || 0) + km;
     totalKm += km;
   };
-  if (sessionRemoved) return { totalMin, totalKm, sportKm, strengthMin };
+  if (sessionRemoved) return { totalMin, totalKm, sportKm, strengthMin, items };
 
   if (data.planEntry) {
     const p = data.planEntry;
@@ -3909,7 +3833,7 @@ function getDayTotals(dateStr) {
     // duration, that wins over the original estimate — same rule as
     // scheduledWorkouts below.
     const planCardId = `session-plan-${dateStr}-${p.raceId}`;
-    const actual = _parseDurMin(String(_getCompletionDuration(planCardId) || ""));
+    const actual = _actualMin(planCardId);
     if (actual > 0) {
       totalMin += actual;
     } else {
@@ -3935,11 +3859,12 @@ function getDayTotals(dateStr) {
   }
 
   if (data.planEntry && _isLift(data.planEntry)) strengthMin = totalMin;
+  if (data.planEntry) items.push({ id: `session-plan-${dateStr}-${data.planEntry.raceId}`, kind: "plan", entry: data.planEntry, min: totalMin });
 
   const _addScheduled = w => {
     // Actual logged duration (from completion) wins over any estimate.
     // scheduled workouts use session id `session-sw-${w.id}`.
-    const actual = _parseDurMin(String(_getCompletionDuration(`session-sw-${w.id}`) || ""));
+    const actual = _actualMin(`session-sw-${w.id}`);
     if (actual > 0) { totalMin += actual; return; }
 
     // For sessions backed by a discipline+load template, the card badge
@@ -3980,7 +3905,7 @@ function getDayTotals(dateStr) {
       totalMin += _estimateStrengthSessionMin(w.exercises);
     }
   };
-  data.scheduledWorkouts.forEach(w => { const before = totalMin; _addScheduled(w); if (_isLift(w)) strengthMin += totalMin - before; });
+  data.scheduledWorkouts.forEach(w => { const before = totalMin; _addScheduled(w); if (_isLift(w)) strengthMin += totalMin - before; items.push({ id: `session-sw-${w.id}`, kind: "scheduled", entry: w, min: totalMin - before }); });
 
   const _addLogged = w => {
     const sport = w.type || "";
@@ -3991,7 +3916,7 @@ function getDayTotals(dateStr) {
     // logged duration, matching what the session-card badge displays.
     // Without this, a 90-min logged session completed in 37 min still
     // contributed 90 min to the day total.
-    const completionDur = _parseDurMin(String(_getCompletionDuration(`session-log-${w.id}`) || ""));
+    const completionDur = _actualMin(`session-log-${w.id}`);
 
     if (w.aiSession?.intervals) {
       _expandRepeatGroups(w.aiSession.intervals).forEach(iv => {
@@ -4038,9 +3963,9 @@ function getDayTotals(dateStr) {
     totalMin += (completionDur > 0 ? completionDur : sessionMin);
     if (sessionKm > 0) _addKm(sport, sessionKm);
   };
-  data.loggedWorkouts.forEach(w => { const before = totalMin; _addLogged(w); if (_isLift(w)) strengthMin += totalMin - before; });
+  data.loggedWorkouts.forEach(w => { const before = totalMin; _addLogged(w); if (_isLift(w)) strengthMin += totalMin - before; items.push({ id: `session-log-${w.id}`, kind: "logged", entry: w, min: totalMin - before }); });
 
-  return { totalMin, totalKm, sportKm, strengthMin };
+  return { totalMin, totalKm, sportKm, strengthMin, items };
 }
 
 // ─── Day detail panel ─────────────────────────────────────────────────────────
