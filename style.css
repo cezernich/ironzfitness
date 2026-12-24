@@ -6132,25 +6132,28 @@ input.completion-ex-name:focus {
 
 /* ── Training overview: home button and sheet (js/training-overview.js) ── */
 .to-btn {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 12px;
-  width: calc(100% - 16px);
-  min-height: 58px;
-  margin: 10px 8px 0;
-  padding: 8px 14px;
+  gap: 7px;
+  width: fit-content;
+  max-width: calc(100% - 16px);
+  height: 34px;
+  min-height: 0; /* the app-wide 44px minimum is met by the tap area below */
+  margin: 8px auto 0;
+  padding: 0 10px 0 12px;
   background: var(--color-surface-2);
   border: 1px solid var(--color-border);
-  border-radius: 12px;
+  border-radius: 999px;
   color: var(--color-text);
   font: inherit;
-  text-align: left;
   cursor: pointer;
 }
-.to-btn .icon { width: 20px; height: 20px; flex: none; }
-.to-btn-text { flex: 1; min-width: 0; line-height: 1.35; }
-.to-btn-text b { display: block; font-size: 0.92rem; font-weight: 700; }
-.to-btn-text small { font-size: 0.8rem; color: var(--to-muted, var(--color-text-muted)); }
+.to-btn::after { content: ""; position: absolute; inset: -6px 0; } /* full-size tap area around a small button */
+.to-btn .icon { width: 14px; height: 14px; flex: none; }
+.to-btn-text { min-width: 0; font-size: 0.78rem; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.to-btn-text b { font-weight: 700; margin-right: 6px; }
+.to-btn-text small { font-size: inherit; opacity: 0.68; }
 
 .to-overlay {
   --to-muted: #5b626e;
